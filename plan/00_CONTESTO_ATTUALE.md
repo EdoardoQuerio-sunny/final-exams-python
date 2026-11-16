@@ -1,5 +1,12 @@
 # Contesto corrente - 16 novembre 2026
 
+## Ultima modifica richiesta: rimozione inserimento API Moodle
+
+Rimosso l'inserimento manuale del token API Moodle dalla GUI e dalla CLI, con i
+controlli dipendenti di upload e adapter e i comandi `api-info`, `api-call`, `upload`.
+Il login FAD normale e il flusso browser SSO rimangono disponibili. Le descrizioni
+delle API e degli upload nella prima implementazione 0.3.0 sotto riportata sono storiche.
+
 ## Estensioni 0.3.0 — stato corrente
 
 L'utente ha richiesto di implementare tutte le funzionalità rimandate e autorizzato

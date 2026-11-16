@@ -1,7 +1,5 @@
-"""Comandi per pianificazione, versioni, API Moodle e aggiornamenti."""
+"""Comandi per pianificazione, versioni, SSO e aggiornamenti."""
 
-from dataclasses import asdict
-from getpass import getpass
 import json
 from pathlib import Path
 
@@ -10,7 +8,7 @@ from .domain import FadError
 
 COMMANDS = {"versions", "version-restore", "schedule-add", "schedule-list", "schedule-cancel",
             "schedule-run", "update-check", "update-install", "update-rollback", "update-auto",
-            "sso-login", "api-info", "api-call", "upload"}
+            "sso-login"}
 
 
 def add_commands(sub):
@@ -39,31 +37,6 @@ def add_commands(sub):
             p.add_argument("--update-dir", type=Path)
         if name == "update-auto":
             p.add_argument("--enabled", choices=("yes", "no"), required=True)
-        if name in {"api-info", "api-call", "upload"}:
-            p.add_argument("--token-file", type=Path,
-                           help="File di testo privato con il token; altrimenti richiesta mascherata")
-        if name == "api-call":
-            p.add_argument("--function", required=True)
-            p.add_argument("--params", default="{}", help="Oggetto JSON senza credenziali")
-            p.add_argument("--trust-read-adapter", action="store_true",
-                           help="Dichiara esplicitamente che la funzione plugin è di sola lettura")
-        if name == "upload":
-            p.add_argument("--assignment-id", type=int, required=True)
-            p.add_argument("files", nargs="+", type=Path)
-            p.add_argument("--confirm-upload", action="store_true")
-            p.add_argument("--submit", action="store_true", help="Richiedi anche la consegna finale")
-            p.add_argument("--accept-statement", action="store_true")
-
-
-def api_token(path=None):
-    if path:
-        path = Path(path)
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
-            raise FadError("PATH", "File token non valido.")
-        if __import__("os").name == "posix" and path.stat().st_mode & 0o077:
-            raise FadError("PATH", "Proteggere il file token con permessi 600.")
-        return path.read_text(encoding="utf-8").strip()
-    return getpass("Token API Moodle (non salvato): ")
 
 
 def execute(args):
@@ -116,34 +89,6 @@ def execute(args):
         result = {"browser_opened": open_login(), "next":
                   "Dopo SSO/MFA esportare la sola sessione Moodle in JSON e usare scan/download --session-file."}
     else:
-        from .moodle_api import MoodleAPI
-
-        api = MoodleAPI(api_token(args.token_file))
-        try:
-            api.connect()
-            if args.command == "api-info":
-                result = {"functions": sorted(api.functions), "account": api.account.key}
-            elif args.command == "api-call":
-                try:
-                    params = json.loads(args.params)
-                    if not isinstance(params, dict):
-                        raise ValueError
-                except ValueError:
-                    raise FadError("CONFIG", "--params deve essere un oggetto JSON.") from None
-                if args.trust_read_adapter:
-                    api.register_adapter(args.function)
-                result = api.call(args.function, params)
-            else:
-                upload_plan = api.prepare_upload(args.assignment_id, args.files)
-                if not args.confirm_upload:
-                    result = {"preview": asdict(upload_plan), "warning":
-                              "Il salvataggio sostituisce i file della consegna e può già valere come consegna. "
-                              "Rieseguire con --confirm-upload per inviare; --submit richiede anche la finalizzazione."}
-                    result["preview"].pop("paths")
-                else:
-                    result = api.upload(upload_plan, confirmed=True, submit=args.submit,
-                                        accept_statement=args.accept_statement)
-        finally:
-            api.close()
+        raise FadError("CONFIG", "Comando estensione non disponibile.")
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return 0

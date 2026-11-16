@@ -38,9 +38,18 @@ def test_scheduled_cli_demo_executes_in_child_process(tmp_path, capsys):
 def test_cli_extensions_do_not_import_tk():
     result = subprocess.run([sys.executable, "-c",
         "from fad_downloader.cli import parser; import sys; p=parser(); "
-        "p.parse_args(['upload','--assignment-id','1','example.py']); "
+        "p.parse_args(['sso-login']); "
         "assert 'tkinter' not in sys.modules"], capture_output=True, text=True, env=dict(os.environ))
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("command", ["api-info", "api-call", "upload"])
+def test_cli_moodle_token_commands_are_unavailable(command):
+    from fad_downloader.cli import parser
+
+    with pytest.raises(SystemExit) as error:
+        parser().parse_args([command])
+    assert error.value.code == 2
 
 
 @pytest.mark.gui
@@ -62,7 +71,7 @@ def test_extensions_panel_and_demo_download(tmp_path):
                       and w.title() == "Trasferimenti, automazioni e integrazioni")
         notebook = next(w for w in dialog.winfo_children() if isinstance(w, ttk.Notebook))
         assert {notebook.tab(tab, "text") for tab in notebook.tabs()} == {
-            "Download", "Versioni", "Moodle / SSO", "Upload compiti", "Pianificazione", "Aggiornamenti"}
+            "Download", "Versioni", "Moodle / SSO", "Pianificazione", "Aggiornamenti"}
         for tab in notebook.tabs():
             notebook.select(tab)
             window.update()

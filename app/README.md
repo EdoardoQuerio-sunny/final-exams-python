@@ -7,7 +7,7 @@ dipendenze grafiche e HTML. Il supporto Python 3.10 documentato nei vecchi colla
 riguarda la precedente 0.2.0.
 
 La versione 0.3.0 aggiunge download paralleli, ripresa HTTP dei file, versioni locali,
-pianificazione, aggiornamenti da GitHub Releases e integrazioni API Moodle con upload.
+pianificazione, aggiornamenti da GitHub Releases e accesso browser SSO.
 La GUI espone queste funzioni nel pulsante **Estensioni**. La [guida estensioni](EXTENSIONS.md)
 descrive prerequisiti, comandi e limiti; il [piano comparativo](../plan/26_ESTENSIONI_IMPLEMENTAZIONE.md)
 documenta le alternative scelte. Le nuove operazioni di scrittura sono provate con
@@ -252,8 +252,8 @@ in simulazione, che continua a non scrivere materiali o stato del workspace.
 
 La scansione include ora anche gli allegati introduttivi dei compiti, le consegne
 già presenti e i PDF di feedback, conservando il collegamento al compito. Queste sono
-operazioni di lettura. L'upload è ora disponibile separatamente tramite API Moodle,
-token e conferma esplicita nella scheda Estensioni. I link file con parametro `time` numerico
+operazioni di lettura. Su richiesta dell'utente sono stati rimossi l'inserimento del
+token API Moodle e i flussi dipendenti di upload e adapter API. I link file con parametro `time` numerico
 sono riconosciuti. Dopo l'aggiornamento riavviare l'app e premere «Scansiona FAD» per
 aggiornare anche i cataloghi salvati prima della correzione.
 

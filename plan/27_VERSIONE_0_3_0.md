@@ -1,5 +1,9 @@
 # Versione 0.3.0 — 16 novembre 2026
 
+> Modifica successiva dell'utente: rimosso l'inserimento token API da GUI e CLI,
+> con i controlli dipendenti di upload e adapter. Le descrizioni di tali funzioni
+> in questo verbale conservano lo storico della prima implementazione.
+
 ## Esito
 
 Implementate le estensioni richieste, confrontate nel [piano 26](26_ESTENSIONI_IMPLEMENTAZIONE.md).

@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Successiva modifica richiesta dall'utente: rimossi inserimento token API Moodle,
+  comandi API e upload e controlli GUI dipendenti. Accesso normale e browser SSO conservati.
+
 - Login FAD: stato nel pannello e nei messaggi; chiusura automatica dopo successo,
   pannello disponibile per correggere le credenziali dopo un errore.
 

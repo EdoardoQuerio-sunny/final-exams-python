@@ -100,49 +100,12 @@ Il flusso è assistito dal browser: non installa estensioni né importa automati
 il profilo del browser. Provider che vincolano la sessione al browser/dispositivo
 possono impedire il riuso. Non è una garanzia di supporto per ogni SSO esistente.
 
-## API Moodle, plugin e upload
+## API Moodle e upload
 
-Richiesti web service REST abilitati sul sito e un token personale per un servizio
-che consenta le funzioni necessarie. L'upload richiede anche l'opzione `uploadfiles`
-del servizio. Il token è distinto dalla password FAD e dal cookie SSO.
-Nella GUI inserirlo nella scheda **Moodle / SSO**; resta in memoria fino alla chiusura
-del pannello. CLI: prompt mascherato oppure `--token-file ./secrets/moodle-token.txt`.
-Su Linux il file token deve avere permessi 600. `secrets/` è ignorata da Git.
-
-```bash
-fad-downloader api-info
-fad-downloader api-call --function mod_assign_get_assignments --params '{}'
-fad-downloader upload --assignment-id 123 soluzione.py
-fad-downloader upload --assignment-id 123 soluzione.py --confirm-upload
-```
-
-Il primo comando upload produce solo l'anteprima. L'ID richiesto è quello
-**assignment** restituito dalle API, non l'ID `cmid` della pagina del corso.
-Si controllano identità, funzioni abilitate, possibilità di modificare la consegna,
-plugin file, limiti del compito, nomi, dimensioni e SHA256 dei file selezionati.
-Limiti applicativi: 50 file, 50 MiB per file, 100 MiB totali, ulteriormente ridotti
-dalle impostazioni del compito. Gli altri vincoli del server, compresi tipi file,
-scadenze e dichiarazioni, continuano a essere applicati da Moodle.
-
-**Il salvataggio sostituisce l'insieme dei file della consegna. Se il compito non
-prevede il pulsante di invio, può già costituire una consegna.** Per mantenere allegati
-preesistenti bisogna includerli nell'insieme selezionato. La GUI mostra il nome del
-compito e i file e chiede conferma prima della prima scrittura remota.
-`--submit` richiede anche la consegna finale; `--accept-statement` dichiara esplicitamente
-l'accettazione della dichiarazione richiesta dal compito. Nessuna di queste opzioni
-viene aggiunta implicitamente. Gli errori di rete delle scritture non sono ritentati:
-controllare sul sito prima di ripetere un'operazione con esito incerto.
-
-Gli adapter inclusi coprono funzioni di lettura di corsi, compiti, quiz, libri, pagine,
-risorse e cartelle. Per un plugin aggiuntivo il server deve esporre la funzione al token;
-GUI/CLI permettono di registrare esplicitamente una funzione di lettura e passarle
-parametri JSON, senza importare codice del plugin. In CLI occorre
-`api-call --function NOME_FUNZIONE --params '{}' --trust-read-adapter`.
-Questa dichiarazione va usata solo conoscendo il contratto della funzione del plugin:
-la disponibilità nel token, da sola, non prova che sia di lettura. Le due funzioni di
-scrittura compiti note rimangono riservate al flusso esplicito di upload/consegna.
-I risultati plugin sono consultabili come JSON; un renderer offline specifico per un
-plugin sconosciuto richiede un adapter dedicato, non viene generato automaticamente.
+Su richiesta dell?utente ? stata rimossa la possibilit? di inserire un token API
+Moodle, sia nella GUI sia nella CLI. Non sono disponibili i comandi `api-info`,
+`api-call` e `upload`, n? i controlli per adapter plugin e upload dei compiti.
+Il login FAD normale e la sessione browser SSO restano disponibili.
 
 ## Aggiornamenti e rollback
 

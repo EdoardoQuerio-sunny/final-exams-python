@@ -1,4 +1,4 @@
-"""Pannello estensioni: GUI per trasferimenti, API, SSO, versioni e rilascio."""
+"""Pannello estensioni: GUI per trasferimenti, SSO, versioni e rilascio."""
 
 from datetime import datetime, timezone
 import json
@@ -30,7 +30,6 @@ def show(app):
     dialog.geometry("850x700")
     notebook = ttk.Notebook(dialog)
     notebook.pack(fill="both", expand=True, padx=12, pady=12)
-    api = [None]
 
     def tab(title):
         frame = ttk.Frame(notebook, padding=16)
@@ -58,13 +57,6 @@ def show(app):
         output.delete("1.0", "end")
         output.insert("end", json.dumps(value, ensure_ascii=False, indent=2, default=str))
         output.configure(state="disabled")
-
-    def require_api():
-        if api[0] is None:
-            raise FadError("AUTH_REQUIRED", "Connetti prima il token nella scheda Moodle.")
-        if app.account and api[0].account.key != app.account.key:
-            raise FadError("ACCOUNT", "Il token API appartiene a un account diverso dal login FAD corrente.")
-        return api[0]
 
     transfers = tab("Download")
     values = options()
@@ -151,101 +143,6 @@ def show(app):
             display({"session_imported": True})
         app.start(work, connected)
     button(moodle, "Importa sessione browser", import_browser)
-    label(moodle, "Il token API è separato dal login browser. Servono web service abilitati dal sito "
-          "e permessi per le funzioni desiderate. Il token resta solo in memoria.")
-
-    def connect():
-        from .moodle_api import MoodleAPI
-
-        token = simpledialog.askstring("Token Moodle", "Token del servizio Moodle:", show="•", parent=dialog)
-        if not token:
-            return
-        candidate = MoodleAPI(token, app.cancel, app.limits)
-
-        def work():
-            try:
-                candidate.connect()
-                return sorted(candidate.functions)
-            except Exception:
-                candidate.close()
-                raise
-
-        def connected(functions):
-            if api[0]:
-                api[0].close()
-            api[0] = candidate
-            display({"user_id": candidate.account.user_id, "functions": functions})
-        app.start(work, connected)
-    button(moodle, "Connetti token API e mostra funzioni", connect)
-
-    def plugin():
-        client = require_api()
-        function = simpledialog.askstring("Adapter plugin", "Nome della funzione API di lettura:", parent=dialog)
-        if not function:
-            return
-        params = simpledialog.askstring("Parametri", "Parametri JSON:", initialvalue="{}", parent=dialog)
-        if params is None:
-            return
-        values = json.loads(params)
-        if not isinstance(values, dict):
-            raise FadError("CONFIG", "I parametri devono essere un oggetto JSON.")
-        if not messagebox.askyesno("Adapter di lettura", "Confermi che questa funzione del plugin è di sola lettura?",
-                                   parent=dialog):
-            return
-        client.register_adapter(function)
-        app.start(lambda: client.call(function, values), display)
-    button(moodle, "Esegui adapter plugin di lettura", plugin)
-
-    uploads = tab("Upload compiti")
-    label(uploads, "Carica i compiti disponibili per il token connesso e scegli quello da aggiornare. "
-          "Il salvataggio sostituisce l'insieme dei file della consegna; per alcuni compiti vale già come consegna.")
-    assignment = tk.StringVar()
-    assignment_ids = {}
-    choices = ttk.Combobox(uploads, textvariable=assignment, state="readonly", width=75)
-    choices.pack(anchor="w")
-
-    def load_assignments():
-        client = require_api()
-
-        def loaded(result):
-            assignment_ids.clear()
-            for course in result.get("courses", []):
-                for item in course.get("assignments", []):
-                    title = f"{course.get('fullname', 'Corso')} — {item.get('name', 'Compito')}"
-                    if title in assignment_ids:
-                        title += f" ({item['id']})"
-                    assignment_ids[title] = item["id"]
-            choices.configure(values=list(assignment_ids))
-            assignment.set(next(iter(assignment_ids), ""))
-            display({"compiti_disponibili": len(assignment_ids)})
-        app.start(lambda: client.call("mod_assign_get_assignments"), loaded)
-    button(uploads, "Carica compiti disponibili", load_assignments)
-    finalize = tk.BooleanVar(value=False)
-    statement = tk.BooleanVar(value=False)
-    ttk.Checkbutton(uploads, text="Richiedi anche la consegna finale", variable=finalize).pack(anchor="w")
-    ttk.Checkbutton(uploads, text="Accetto la dichiarazione di originalità richiesta dal compito",
-                    variable=statement).pack(anchor="w", pady=5)
-
-    def upload():
-        client = require_api()
-        assignment_id = assignment_ids.get(assignment.get())
-        if assignment_id is None:
-            raise FadError("CONFIG", "Carica l'elenco e seleziona un compito.")
-        paths = filedialog.askopenfilenames(parent=dialog)
-        if not paths:
-            return
-        submit, accept = finalize.get(), statement.get()
-
-        def preview(plan):
-            summary = plan.assignment_name + "\n" + "\n".join(f"{name} — {size} byte" for name, size, _ in plan.files)
-            if messagebox.askyesno("Invio alla FAD", f"Compito {assignment_id}\n{summary}\n\n"
-                                   "Sostituire i file remoti con questi file? Il salvataggio può già valere come consegna."
-                                   + ("\nÈ richiesta anche la consegna finale." if submit else ""), parent=dialog):
-                app.start(lambda: client.upload(plan, confirmed=True, submit=submit,
-                                                accept_statement=accept), display)
-        app.start(lambda: client.prepare_upload(assignment_id, paths), preview)
-    button(uploads, "Seleziona file, controlla e invia…", upload)
-
     schedules = tab("Pianificazione")
     label(schedules, "Scadenza ISO con fuso. Il runner GUI funziona finché l'app resta aperta; "
           "per un processo dedicato usa schedule-run --watch. Richiede accesso FAD e DB.")
@@ -295,8 +192,6 @@ def show(app):
             messagebox.showinfo("Operazione in corso", "Attendi o annulla l'operazione dalla finestra principale.",
                                 parent=dialog)
             return
-        if api[0]:
-            api[0].close()
         dialog.destroy()
     dialog.protocol("WM_DELETE_WINDOW", close)
 

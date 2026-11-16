@@ -5,8 +5,8 @@ Ultimo esito: [versione 0.3.0 ed estensioni](27_VERSIONE_0_3_0.md).
 **Per riprendere il lavoro leggere prima [00_CONTESTO_ATTUALE.md](00_CONTESTO_ATTUALE.md).**
 Raccoglie lo stato al 16 novembre 2026, le istruzioni correnti dell'utente e le verifiche
 ancora aperte. Le sezioni iniziali di questo piano descrivono anche scelte storiche;
-non sono un invito a ricominciare l'applicazione da zero. L'upload è ora implementato
-tramite API Moodle e consenso specifico; nessuna consegna reale eseguita nello sviluppo.
+non sono un invito a ricominciare l'applicazione da zero. Su richiesta dell'utente è
+stato rimosso l'inserimento del token API Moodle, con i flussi dipendenti di upload e adapter.
 
 Versione 1.2 - aggiornamento del 26 ottobre 2026. Termine indicativo: fine novembre 2026.
 
@@ -47,7 +47,7 @@ Copertura corrente di ogni requisito: [audit R01–R28 e lista utente](16_AUDIT_
 - Sviluppare nella sottocartella `app/` di questo progetto, senza modificare esercizi, Terraform o altri progetti.
 - GUI completa e CLI facoltativa, con servizi condivisi.
 - Solo contenuti visibili all'account; nessun invio quiz o modifica ai corsi. Il downloader
-  resta di lettura; l'upload compiti usa un servizio distinto con anteprima e consenso.
+  resta di lettura; i controlli di upload tramite token API non sono più esposti.
 - Credenziali reali nel `.env` locale o nei campi dell'applicazione, secondo R03 aggiornato; mai in prompt AI, log, fixture o commit. Il portachiavi non è usato dal login corrente.
 - Test automatici senza rete esterna per default; prove reali deliberate su account e corso autorizzati.
 - Nessuna pubblicazione, upload o invio a terzi incluso automaticamente nel piano.
