@@ -52,6 +52,8 @@ def import_session(http, cookie_file):
             raise FadError("ACCOUNT", "Identità della sessione SSO non verificabile.")
         sesskey = re.search(r'["\']sesskey["\']\s*:\s*["\']([^"\']+)', str(soup))
         http.sso_sesskey = sesskey.group(1) if sesskey else None
+        usertext = soup.select_one(".usermenu .usertext")
+        http.sso_username = usertext.get_text(" ", strip=True) if usertext else match.group(1)
         return Account(ORIGIN, match.group(1))
     except Exception:
         http.session.cookies.clear()

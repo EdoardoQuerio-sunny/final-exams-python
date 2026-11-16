@@ -32,6 +32,8 @@ def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
             app.db_login(register=True)
             drain()
             assert app.db_session.username == name
+            assert app.db_login_button.cget("text") == "DB: " + name
+            assert app.section_buttons["Utenti database SQLite"].cget("text") == "DB: " + name
             if previous:
                 from fad_downloader.domain import FadError
 
@@ -40,6 +42,8 @@ def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
         app.db_logout()
         drain()
         assert app.db_session is None
+        assert app.db_login_button.cget("text") == "Accedi DB"
+        assert app.section_buttons["Utenti database SQLite"].cget("text") == "Utenti database SQLite"
     finally:
         app.pool.shutdown(wait=True)
         window.destroy()

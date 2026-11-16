@@ -128,6 +128,24 @@ class App:
         if demo:
             self.client, self.account = DemoHttp(self.cancel), DEMO_ACCOUNT
             self.scanned(demo_catalog())
+        self.update_account_buttons()
+
+    def update_account_buttons(self):
+        db_name = self.db_session.username if self.db_session else ""
+        fad_name = ""
+        if self.account:
+            fad_name = (
+                getattr(self.client, "sso_username", self.account.user_id)
+                if self.sso_session else self.login_username or "Demo"
+            )
+        self.section_buttons["Utenti database SQLite"].configure(
+            text="DB: " + db_name if db_name else "Utenti database SQLite"
+        )
+        self.db_login_button.configure(text="DB: " + db_name if db_name else "Accedi DB")
+        self.section_buttons["Accesso FAD"].configure(
+            text="Moodle: " + fad_name if fad_name else "Accesso FAD"
+        )
+        self.fad_login_button.configure(text="Moodle: " + fad_name if fad_name else "Accedi")
 
     def button(self, parent, text, command):
         button = ttk.Button(parent, text=text, command=command,
@@ -149,6 +167,7 @@ class App:
         menu = ttk.Frame(shell)
         menu.pack(fill="x", pady=(0, 24))
         self.section_popups = {}
+        self.section_buttons = {}
 
         def section(title):
             popup = tk.Toplevel(self.window)
@@ -186,6 +205,7 @@ class App:
                 popup.focus_set()
 
             trigger = ttk.Button(menu, text=title, command=show)
+            self.section_buttons[title] = trigger
             trigger.pack(side="left", padx=3)
             self.window.bind("<Configure>", position, add="+")
 
@@ -207,7 +227,7 @@ class App:
         ttk.Label(users, textvariable=self.db_label, style="Badge.TLabel").pack(anchor="w", pady=(8, 16))
         user_access = ttk.Frame(users)
         user_access.pack(anchor="w")
-        self.button(user_access, "Accedi DB", lambda: self.db_login(False))
+        self.db_login_button = self.button(user_access, "Accedi DB", lambda: self.db_login(False))
         self.button(user_access, "Registra utente DB", lambda: self.db_login(True))
         self.button(user_access, "Esci DB", self.db_logout)
         archive_actions = ttk.Frame(users)
@@ -223,7 +243,7 @@ class App:
         ttk.Label(login, text="Salvataggio automatico in .env", style="Subtitle.TLabel").pack(anchor="w", pady=12)
         login_actions = ttk.Frame(login)
         login_actions.pack(fill="x")
-        self.button(login_actions, "Accedi", self.login)
+        self.fad_login_button = self.button(login_actions, "Accedi", self.login)
         self.button(login_actions, "Carica .env", self.reload_credentials)
         session_actions = ttk.Frame(login)
         session_actions.pack(fill="x", pady=(8, 0))
@@ -440,6 +460,8 @@ class App:
         self.populate()
         self.account = None
 
+        self.update_account_buttons()
+
         def work():
             nonlocal password
             if self.client:
@@ -471,6 +493,7 @@ class App:
         account, self.login_username = value
         self.sso_session = self.login_username == "SSO"
         self.account, self.demo = account, False
+        self.update_account_buttons()
         self.append("Accesso FAD riuscito.")
         self.status.set("Accesso riuscito. Scansione iniziale in corso.")
         self.section_popups["Accesso FAD"].withdraw()
@@ -505,6 +528,7 @@ class App:
         self.catalog, self.mapping = Catalog(), {}
         self.changes = {}
         self.login_username = ""
+        self.update_account_buttons()
         self.populate()
         self.status.set("Sessione locale chiusa.")
 
@@ -996,6 +1020,7 @@ class App:
         def finish(session):
             self.close_db_views()
             self.db_session = session
+            self.update_account_buttons()
             self.db_label.set("Utente DB: " + session.username)
             base = Path.home() / ("FAD-demo" if self.demo else "FAD")
             self.workspace.set(str(base / "utenti" / str(session.user_id)))
@@ -1013,6 +1038,7 @@ class App:
         def finish(_):
             self.close_db_views()
             self.db_session = None
+            self.update_account_buttons()
             self.db_label.set("Utente DB: nessuno")
             self.invalidate()
             self.status.set("Utente DB disconnesso. Il login FAD resta separato.")

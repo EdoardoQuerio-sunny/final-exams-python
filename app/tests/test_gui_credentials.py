@@ -45,6 +45,8 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
         assert app.login_status.get() == "Accesso in corso…"
         drain()
         assert app.login_status.get() == "Accesso riuscito."
+        assert app.fad_login_button.cget("text") == "Moodle: new"
+        assert app.section_buttons["Accesso FAD"].cget("text") == "Moodle: new"
         assert popup.state() == "withdrawn"
         assert "Accesso FAD riuscito." in app.log.get("1.0", "end")
         assert read_credentials(path) == ("new", "new-secret")
@@ -55,6 +57,8 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
         app.login()
         drain()
         assert "Accesso non riuscito" in app.login_status.get()
+        assert app.fad_login_button.cget("text") == "Accedi"
+        assert app.section_buttons["Accesso FAD"].cget("text") == "Accesso FAD"
         assert popup.state() != "withdrawn"
         assert read_credentials(path) == ("new", "new-secret")
         app.reload_credentials()
