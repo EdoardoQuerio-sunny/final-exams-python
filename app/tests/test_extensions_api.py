@@ -23,8 +23,12 @@ class FakeAPI(MoodleAPI):
                     "functions": [{"name": f} for f in READ_FUNCTIONS | WRITE_FUNCTIONS | {"local_demo_read"}]}
         if function == "mod_assign_get_submission_status":
             return {"lastattempt": {"canedit": self.canedit}, "warnings": []}
+        if function == "mod_assign_get_assignments":
+            return {"courses": [{"assignments": [{"id": 12, "name": "Compito sintetico", "configs": [
+                {"plugin": "file", "subtype": "assignsubmission", "name": "enabled", "value": "1"}]}]}]}
         if path == "/webservice/upload.php":
-            return [{"itemid": 123}]
+            name, data, _ = files["file_1"]
+            return [{"itemid": 123, "filename": name, "filesize": len(data), "userid": "42"}]
         return []
 
 
@@ -100,6 +104,7 @@ def test_sso_rejects_foreign_or_insecure_cookies(tmp_path, domain, secure):
     path = tmp_path / "session.json"
     path.write_text(json.dumps([{"name": "MoodleSession", "value": "session-secret",
                                  "domain": domain, "secure": secure}]))
+    path.chmod(0o600)
     http = HttpClient()
     with pytest.raises(FadError):
         import_session(http, path)
@@ -111,6 +116,7 @@ def test_sso_verifies_remote_account_and_clears_failed_cookie(tmp_path):
     path = tmp_path / "session.json"
     path.write_text(json.dumps([{"name": "MoodleSession", "value": "session-secret",
                                  "domain": "fad.its-ictpiemonte.it", "secure": True}]))
+    path.chmod(0o600)
     http = HttpClient()
     http.document = Mock(return_value=(b'<a href="/login/logout.php">out</a><script>{"userid":42}</script>', ORIGIN + "/my/"))
     assert import_session(http, path).user_id == "42"

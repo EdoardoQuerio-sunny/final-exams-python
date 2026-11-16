@@ -42,6 +42,7 @@ class UploadPlan:
     account: str
     files: tuple[tuple[str, int, str], ...]
     paths: tuple[Path, ...] = field(repr=False)
+    assignment_name: str = ""
 
 
 class MoodleAPI:
@@ -125,12 +126,22 @@ class MoodleAPI:
             raise FadError("AUTH_REQUIRED", "Connettere prima il token Moodle.")
         if type(assignment_id) is not int or assignment_id <= 0:
             raise FadError("CONFIG", "ID compito non valido (usare l'ID assignment, non il cmid).")
-        required = {"mod_assign_save_submission", "mod_assign_get_submission_status"}
+        required = {"mod_assign_save_submission", "mod_assign_get_submission_status",
+                    "mod_assign_get_assignments"}
         if not required <= self.functions:
             raise FadError("UNSUPPORTED", "Il servizio non abilita la consegna dei compiti.")
         status = self.call("mod_assign_get_submission_status", {"assignid": assignment_id})
         if status.get("warnings") or not status.get("lastattempt", {}).get("canedit", False):
             raise FadError("ACCESS_DENIED", "La consegna non risulta modificabile da questo account.")
+        assignments = self.call("mod_assign_get_assignments")
+        assignment = next((a for c in assignments.get("courses", [])
+                           for a in c.get("assignments", []) if a.get("id") == assignment_id), None)
+        if assignment is None:
+            raise FadError("ACCESS_DENIED", "Compito non presente fra quelli accessibili al token.")
+        configs = {c["name"]: str(c["value"]) for c in assignment.get("configs", [])
+                   if c.get("plugin") == "file" and c.get("subtype") == "assignsubmission"}
+        if configs.get("enabled") != "1":
+            raise FadError("UNSUPPORTED", "Questo compito non abilita il plugin di consegna file.")
         files, checked = [], []
         for value in paths:
             path = Path(value).expanduser().absolute()
@@ -150,7 +161,15 @@ class MoodleAPI:
             raise FadError("CONFIG", "Selezionare da 1 a 50 file con nomi distinti.")
         if sum(f[1] for f in files) > 100 * 1024**2:
             raise FadError("LIMIT", "Upload oltre il limite totale di 100 MiB.")
-        return UploadPlan(assignment_id, self.account.key, tuple(files), tuple(checked))
+        try:
+            maxfiles = int(configs.get("maxfilesubmissions", 50))
+            maxbytes = int(configs.get("maxsubmissionsizebytes", 0))
+            if len(files) > maxfiles or maxbytes > 0 and any(f[1] > maxbytes for f in files):
+                raise FadError("LIMIT", "File oltre i limiti configurati per il compito.")
+        except (TypeError, ValueError):
+            raise FadError("API", "Limiti del compito non riconosciuti.") from None
+        return UploadPlan(assignment_id, self.account.key, tuple(files), tuple(checked),
+                          str(assignment.get("name", "")))
 
     def upload(self, plan, *, confirmed=False, submit=False, accept_statement=False):
         if not confirmed:
@@ -161,7 +180,7 @@ class MoodleAPI:
             raise FadError("UNSUPPORTED", "Consegna finale non abilitata per il token.")
         # Verifica tutti i file prima della prima scrittura remota.
         current = self.prepare_upload(plan.assignment_id, plan.paths)
-        if current.files != plan.files:
+        if current.files != plan.files or current.assignment_name != plan.assignment_name:
             raise FadError("CONFLICT", "File modificati dopo l'anteprima: ripetere la preparazione.")
         payloads = []
         for path, (name, size, digest) in zip(plan.paths, plan.files):
@@ -174,8 +193,11 @@ class MoodleAPI:
         for name, data in payloads:
             response = self._post("/webservice/upload.php", {"itemid": itemid, "filepath": "/"},
                                   {"file_1": (name, data, "application/octet-stream")})
-            if (not isinstance(response, list) or not response or
-                    type(response[0].get("itemid")) is not int or response[0]["itemid"] <= 0):
+            if (not isinstance(response, list) or len(response) != 1 or
+                    not isinstance(response[0], dict) or response[0].get("error") or
+                    type(response[0].get("itemid")) is not int or response[0]["itemid"] <= 0 or
+                    response[0].get("filename") != name or response[0].get("filesize") != len(data) or
+                    str(response[0].get("userid")) != self.account.user_id):
                 raise FadError("API", "Bozza upload non riconosciuta: verificare sul sito.")
             if itemid and response[0]["itemid"] != itemid:
                 raise FadError("API", "Moodle ha cambiato la bozza: salvataggio non eseguito.")

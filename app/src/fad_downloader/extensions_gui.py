@@ -62,6 +62,8 @@ def show(app):
     def require_api():
         if api[0] is None:
             raise FadError("AUTH_REQUIRED", "Connetti prima il token nella scheda Moodle.")
+        if app.account and api[0].account.key != app.account.key:
+            raise FadError("ACCOUNT", "Il token API appartiene a un account diverso dal login FAD corrente.")
         return api[0]
 
     transfers = tab("Download")
@@ -143,6 +145,7 @@ def show(app):
             app.client, app.account, app.demo = client, account, False
             app.moodle = Moodle(client)
             app.moodle.account = account
+            app.moodle.sesskey = client.sso_sesskey
             app.sso_session = True
             app.logged_in((account, "SSO"))
             display({"session_imported": True})
@@ -171,7 +174,7 @@ def show(app):
             if api[0]:
                 api[0].close()
             api[0] = candidate
-            display({"functions": functions})
+            display({"user_id": candidate.account.user_id, "functions": functions})
         app.start(work, connected)
     button(moodle, "Connetti token API e mostra funzioni", connect)
 
@@ -194,11 +197,29 @@ def show(app):
     button(moodle, "Esegui adapter plugin di lettura", plugin)
 
     uploads = tab("Upload compiti")
-    label(uploads, "Usa l'ID assignment restituito da mod_assign_get_assignments, non l'ID del link del corso. "
+    label(uploads, "Carica i compiti disponibili per il token connesso e scegli quello da aggiornare. "
           "Il salvataggio sostituisce l'insieme dei file della consegna; per alcuni compiti vale già come consegna.")
     assignment = tk.StringVar()
-    ttk.Entry(uploads, textvariable=assignment).pack(anchor="w")
-    label(uploads, "ID assignment")
+    assignment_ids = {}
+    choices = ttk.Combobox(uploads, textvariable=assignment, state="readonly", width=75)
+    choices.pack(anchor="w")
+
+    def load_assignments():
+        client = require_api()
+
+        def loaded(result):
+            assignment_ids.clear()
+            for course in result.get("courses", []):
+                for item in course.get("assignments", []):
+                    title = f"{course.get('fullname', 'Corso')} — {item.get('name', 'Compito')}"
+                    if title in assignment_ids:
+                        title += f" ({item['id']})"
+                    assignment_ids[title] = item["id"]
+            choices.configure(values=list(assignment_ids))
+            assignment.set(next(iter(assignment_ids), ""))
+            display({"compiti_disponibili": len(assignment_ids)})
+        app.start(lambda: client.call("mod_assign_get_assignments"), loaded)
+    button(uploads, "Carica compiti disponibili", load_assignments)
     finalize = tk.BooleanVar(value=False)
     statement = tk.BooleanVar(value=False)
     ttk.Checkbutton(uploads, text="Richiedi anche la consegna finale", variable=finalize).pack(anchor="w")
@@ -207,14 +228,16 @@ def show(app):
 
     def upload():
         client = require_api()
-        assignment_id = int(assignment.get())
+        assignment_id = assignment_ids.get(assignment.get())
+        if assignment_id is None:
+            raise FadError("CONFIG", "Carica l'elenco e seleziona un compito.")
         paths = filedialog.askopenfilenames(parent=dialog)
         if not paths:
             return
         submit, accept = finalize.get(), statement.get()
 
         def preview(plan):
-            summary = "\n".join(f"{name} — {size} byte" for name, size, _ in plan.files)
+            summary = plan.assignment_name + "\n" + "\n".join(f"{name} — {size} byte" for name, size, _ in plan.files)
             if messagebox.askyesno("Invio alla FAD", f"Compito {assignment_id}\n{summary}\n\n"
                                    "Sostituire i file remoti con questi file? Il salvataggio può già valere come consegna."
                                    + ("\nÈ richiesta anche la consegna finale." if submit else ""), parent=dialog):
