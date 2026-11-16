@@ -4,6 +4,95 @@ import pytest
 
 
 @pytest.mark.gui
+@pytest.mark.parametrize("stored_in", ["workspace", "database", "empty"])
+def test_startup_restores_downloaded_materials_without_login_or_scan(tmp_path, monkeypatch, stored_in):
+    import tkinter as tk
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from fad_downloader import gui
+    from fad_downloader.database import Archive
+    from fad_downloader.demo import DEMO_ACCOUNT, DemoHttp, catalog
+    from fad_downloader.domain import Limits, Naming, identifier
+    from fad_downloader.services import Downloader, plan
+    from fad_downloader.state import find_downloaded_collection, preferences, save_catalog, save_preferences
+
+    workspace = tmp_path / "saved"
+    database = tmp_path / "users.sqlite3"
+    expected = set()
+    if stored_in != "empty":
+        found = catalog()
+        previous = replace(found.resources[0], id=identifier("previous"), name="precedente.py")
+        target = workspace if stored_in == "workspace" else tmp_path / "original"
+        save_catalog(target, DEMO_ACCOUNT, found)
+        tasks = plan([found.resources[0], previous], target, DEMO_ACCOUNT, Naming())
+        archive, session = None, None
+        if stored_in == "database":
+            archive = Archive(database)
+            archive.register("alice", "AlicePassword!")
+            session = archive.login("alice", "AlicePassword!")
+            save_catalog(workspace, DEMO_ACCOUNT, found)
+        Downloader(DemoHttp(), DEMO_ACCOUNT, archive=archive, user_session=session).run(tasks, target)
+        if archive:
+            archive.logout(session)
+        expected = {task.resource.id for task in tasks}
+    save_preferences(workspace, Naming(), Limits())
+    monkeypatch.setattr(gui, "find_downloaded_collection", lambda selected, fallback:
+                        find_downloaded_collection(selected, tmp_path / "FAD"))
+    moodle = Mock(side_effect=AssertionError("Il caricamento locale non richiede Moodle"))
+    monkeypatch.setattr(gui, "Moodle", moodle)
+    try:
+        window = tk.Tk()
+    except tk.TclError:
+        pytest.skip("Display non disponibile")
+    window.withdraw()
+    app = gui.App(window, env_file=tmp_path / ".env", database=database)
+    app.scan = Mock()
+    try:
+        window.update()
+        deadline = time.monotonic() + 10
+        while app.future and time.monotonic() < deadline:
+            window.update()
+            time.sleep(0.01)
+        assert app.future is None
+        assert set(app.nodes) == expected
+        assert app.account is None and app.db_session is None
+        app.scan.assert_not_called()
+        moodle.assert_not_called()
+        if stored_in != "empty":
+            assert app.local_view
+            assert "2 materiali già scaricati" in app.status.get()
+            marker = "scaricato" if stored_in == "workspace" else "archiviato nel DB"
+            assert all(marker in app.tree.item(key, "values")[0] for key in expected)
+            if stored_in == "database":
+                assert app.nodes[found.resources[0].id].section == found.resources[0].section
+            if stored_in == "workspace":
+                app.archive.register("alice", "AlicePassword!")
+                app.db_session = app.archive.login("alice", "AlicePassword!")
+                app.account, app.client = DEMO_ACCOUNT, DemoHttp(app.cancel)
+                next_workspace = tmp_path / "next"
+                app.workspace.set(str(next_workspace))
+                app.tree.selection_set(found.resources[0].id)
+                app.download()
+                deadline = time.monotonic() + 10
+                while app.future and time.monotonic() < deadline:
+                    window.update()
+                    time.sleep(0.01)
+                assert app.future is None
+                assert preferences()["workspace"] == str(next_workspace)
+        else:
+            assert not workspace.exists()
+    finally:
+        app.cancel.set()
+        app.pool.shutdown(wait=True)
+        if app.db_session:
+            app.archive.logout(app.db_session)
+        if app.client:
+            app.client.close()
+        window.destroy()
+
+
+@pytest.mark.gui
 def test_gui_demo_preview_download_verify(tmp_path, monkeypatch):
     import tkinter as tk
     from fad_downloader.gui import App

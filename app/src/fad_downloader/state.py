@@ -199,6 +199,88 @@ def load_catalog(workspace, account=None):
         raise FadError("STATE", "Catalogo locale corrotto.") from None
 
 
+def load_downloaded_catalog(workspace):
+    """Vista offline dei record scaricati, senza rete o lettura dei BLOB del DB."""
+    root = SafeRoot(workspace)
+    manifest = load_manifest(root)
+    known = Catalog()
+    try:
+        saved = root.json(".fad/catalog.json")
+        if saved is not None:
+            if not isinstance(saved, dict) or not isinstance(saved.get("account"), str):
+                raise FadError("STATE", "Catalogo locale non valido.")
+            if saved["account"] != manifest["account"]:
+                raise FadError("ACCOUNT", "Catalogo e raccolta appartengono ad account diversi.")
+            known, _ = load_catalog(workspace)
+    except FadError as exc:
+        if exc.code == "ACCOUNT":
+            raise
+        # Il manifest rimane utilizzabile anche se il catalogo è assente/corrotto.
+        known = Catalog()
+    metadata = {r.id: r for r in known.resources}
+    courses = {c.id: c for c in known.courses}
+    course_names = {c.name: c.id for c in known.courses}
+    resources, missing = [], []
+    for key, record in manifest["records"].items():
+        resource = metadata.get(key)
+        if resource is None:
+            name = record.get("course") or "Raccolta locale"
+            if name not in course_names:
+                course_id = max(courses, default=0) + 1
+                course_names[name] = course_id
+                courses[course_id] = Course(course_id, name, "")
+            course_id = course_names[name]
+            parts = record["path"].split("/")
+            resource = Resource(
+                key, course_id, name, parts[1] if len(parts) > 2 else "Materiali scaricati",
+                0, record.get("name") or parts[-1], record.get("kind") or "file", "",
+                size=record["size"],
+            )
+        courses.setdefault(resource.course_id, Course(resource.course_id, resource.course, ""))
+        resources.append(resource)
+        try:
+            with root.open_read(record["path"]):
+                pass
+        except (OSError, FadError):
+            missing.append(key)
+    used_courses = {r.course_id for r in resources}
+    used_sections = {(r.course_id, r.section_id) for r in resources}
+    catalog = Catalog(
+        [c for key, c in courses.items() if key in used_courses], resources,
+        sections=[s for s in known.sections if (s.course_id, s.id) in used_sections],
+    )
+    return catalog, {"downloaded": [r.id for r in resources], "missing": missing}
+
+
+def find_downloaded_collection(preferred, fallback):
+    """Trova la raccolta locale più recente fra l'ultima scelta e le cartelle utenti."""
+    from itertools import islice
+
+    candidates = [Path(preferred), Path(fallback)]
+    users = Path(fallback) / "utenti"
+    try:
+        if users.is_dir() and not users.is_symlink():
+            candidates.extend(p for p in islice(users.iterdir(), 1000)
+                              if p.name.isdigit() and p.is_dir() and not p.is_symlink())
+    except OSError:
+        pass
+    dated = []
+    for workspace in dict.fromkeys(candidates):
+        try:
+            if not workspace.is_symlink():
+                dated.append(((workspace / ".fad/manifest.json").stat().st_mtime_ns, workspace))
+        except OSError:
+            continue
+    for _, workspace in sorted(dated, key=lambda item: item[0], reverse=True):
+        try:
+            catalog, changes = load_downloaded_catalog(workspace)
+            if catalog.resources:
+                return workspace, catalog, changes
+        except (FadError, OSError):
+            continue
+    return None
+
+
 @monitored("state.plan_save")
 def save_pending(workspace, account, tasks):
     root = SafeRoot(workspace, create=True)

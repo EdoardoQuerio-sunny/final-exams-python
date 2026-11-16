@@ -4,10 +4,13 @@ import pytest
 
 
 @pytest.mark.gui
-def test_register_switch_and_logout_database_users(tmp_path):
+def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
     import tkinter as tk
+    from pathlib import Path
     from tkinter import ttk
     from fad_downloader.gui import App
+
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
 
     try:
         window = tk.Tk()

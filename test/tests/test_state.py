@@ -3,10 +3,12 @@ from dataclasses import replace
 import pytest
 
 from fad_downloader.demo import DEMO_ACCOUNT, DemoHttp, catalog
-from fad_downloader.domain import Account, Catalog, FadError, Limits, Naming
+from fad_downloader.domain import Account, Catalog, FadError, Limits, Naming, identifier
 from fad_downloader.services import Downloader, alternate_tasks, plan, verify
 from fad_downloader.state import (
     backup_state,
+    find_downloaded_collection,
+    load_downloaded_catalog,
     load_catalog,
     load_pending,
     preferences,
@@ -17,6 +19,72 @@ from fad_downloader.state import (
     save_preferences,
 )
 from fad_downloader.storage import SafeRoot
+
+
+def downloaded_collection(workspace):
+    found = catalog()
+    historic = replace(found.resources[0], id=identifier("historic"), name="precedente.py")
+    save_catalog(workspace, DEMO_ACCOUNT, found)
+    tasks = plan([found.resources[0], historic], workspace, DEMO_ACCOUNT, Naming())
+    Downloader(DemoHttp(), DEMO_ACCOUNT).run(tasks, workspace)
+    return {task.resource.id for task in tasks}
+
+
+def test_local_downloads_include_historic_records_and_exclude_unselected_resources(tmp_path):
+    expected = downloaded_collection(tmp_path)
+    saved_manifest = (tmp_path / ".fad/manifest.json").read_bytes()
+    loaded, changes = load_downloaded_catalog(tmp_path)
+    assert {r.id for r in loaded.resources} == expected
+    assert set(changes["downloaded"]) == expected
+    assert changes["missing"] == []
+    assert (tmp_path / ".fad/manifest.json").read_bytes() == saved_manifest
+
+
+@pytest.mark.parametrize("catalog_state", ["missing", "corrupt"])
+def test_local_downloads_survive_missing_or_corrupt_catalog(tmp_path, catalog_state):
+    expected = downloaded_collection(tmp_path)
+    path = tmp_path / ".fad/catalog.json"
+    if catalog_state == "missing":
+        path.unlink()
+    else:
+        path.write_text('{"broken":true}')
+    loaded, _ = load_downloaded_catalog(tmp_path)
+    assert {r.id for r in loaded.resources} == expected
+    assert all(not r.url for r in loaded.resources)
+
+
+def test_local_downloads_reject_mismatched_catalog_and_mark_missing_file(tmp_path):
+    downloaded_collection(tmp_path)
+    root = SafeRoot(tmp_path)
+    manifest = root.json(".fad/manifest.json")
+    key, record = next(iter(manifest["records"].items()))
+    root.remove(record["path"])
+    loaded, changes = load_downloaded_catalog(tmp_path)
+    assert len(loaded.resources) == 2 and changes["missing"] == [key]
+    saved = root.json(".fad/catalog.json")
+    saved["account"] = Account(DEMO_ACCOUNT.origin, "different").key
+    root.write_json(".fad/catalog.json", saved)
+    with pytest.raises(FadError, match="account diversi"):
+        load_downloaded_catalog(tmp_path)
+
+
+def test_find_local_downloads_uses_recent_user_workspace_and_skips_corrupt_state(tmp_path):
+    import os
+
+    previous = tmp_path / "previous"
+    home = tmp_path / "FAD"
+    recent = home / "utenti/1"
+    downloaded_collection(previous)
+    downloaded_collection(recent)
+    corrupt = SafeRoot(home / "utenti/2", create=True)
+    corrupt.write_json(".fad/manifest.json", {"version": 99})
+    for number, folder in enumerate((previous, recent, corrupt.root), 1):
+        os.utime(folder / ".fad/manifest.json", (number, number))
+    selected, loaded, _ = find_downloaded_collection(previous, home)
+    assert selected == recent
+    assert len(loaded.resources) == 2
+    assert find_downloaded_collection(tmp_path / "absent", tmp_path / "empty") is None
+    assert not (tmp_path / "empty").exists()
 
 
 def test_catalog_changes_and_account_isolation(tmp_path):

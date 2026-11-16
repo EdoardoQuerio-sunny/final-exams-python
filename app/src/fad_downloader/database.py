@@ -14,7 +14,7 @@ import stat
 import time
 import uuid
 
-from .domain import FadError, check_cancel
+from .domain import Catalog, Course, FadError, Resource, check_cancel
 from .observability import event, monitored
 from .storage import SafeRoot
 
@@ -175,6 +175,30 @@ class Archive:
                 (hashlib.sha256(token.encode()).hexdigest(), user["id"], int(time.time()) + 28800),
             )
             return UserSession(user["id"], user["username"], token)
+
+    def downloaded_catalog(self, session=None):
+        """Metadati dei materiali archiviati per la vista iniziale."""
+        with self.connect() as db:
+            user_id = self._user(db, session) if session is not None else None
+            rows = db.execute(
+                "SELECT d.resource_id,d.name,d.course,d.kind FROM downloads d "
+                "JOIN (SELECT d.resource_id,MAX(d.id) AS id FROM downloads d "
+                "WHERE (? IS NULL OR d.user_id=?) "
+                "AND EXISTS(SELECT 1 FROM download_files f WHERE f.download_id=d.id)"
+                " GROUP BY d.resource_id) latest ON latest.id=d.id ORDER BY d.course,d.name",
+                (user_id, user_id),
+            ).fetchall()
+        courses, resources = {}, []
+        for row in rows:
+            name = row["course"]
+            if name not in courses:
+                courses[name] = Course(len(courses) + 1, name, "")
+            course = courses[name]
+            resources.append(Resource(
+                row["resource_id"], course.id, course.name, "Archivio DB", 0,
+                row["name"], row["kind"], "",
+            ))
+        return Catalog(list(courses.values()), resources)
 
     def _user(self, db, session):
         if not isinstance(session, UserSession):

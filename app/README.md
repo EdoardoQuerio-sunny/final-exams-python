@@ -133,7 +133,12 @@ All'avvio la GUI carica username e password dal `.env`, con password mascherata.
 
 ## Interfaccia e flusso completo
 
-1. Accedere, poi premere «Scansiona FAD» per caricare i corsi accessibili. Leggere gli avvisi. Il login non avvia la scansione automaticamente.
+All'avvio l'elenco mostra i materiali già scaricati presenti nell'archivio DB e nella
+raccolta locale più recente. I materiali conservati nel database sono indicati come
+«archiviato nel DB». Il login DB filtra l'archivio per l'utente selezionato.
+La cartella scelta per i download viene ricordata per l'avvio successivo.
+
+1. Per aggiornare il catalogo, accedere e premere «Scansiona FAD». Leggere gli avvisi.
 2. Scegliere un workspace distinto per ogni account e per la demo.
 3. Cercare e selezionare corsi, sezioni, materiali o singoli tentativi completati.
 4. Configurare nomenclatura e associazioni corso/cartella.

@@ -5,7 +5,7 @@ import pytest
 
 from fad_downloader.database import Archive
 from fad_downloader.demo import DATA, DEMO_ACCOUNT, DemoHttp, catalog
-from fad_downloader.domain import FadError, Naming, Result
+from fad_downloader.domain import FadError, Naming, Result, identifier
 from fad_downloader.services import Downloader, plan
 from fad_downloader.storage import SafeRoot
 
@@ -36,6 +36,23 @@ def test_database_directory_override_keeps_real_and_demo_separate(tmp_path, monk
     assert archive.path == folder / "archive.sqlite3"
     assert demo.path == folder / "demo.sqlite3"
     assert not archive.is_demo and demo.is_demo
+
+
+def test_archived_material_preview_deduplicates_and_filters_logged_in_users(users, tmp_path):
+    archive, alice, bob = users
+    file = catalog().resources[0]
+    previous = replace(file, id=identifier("previous-file"), name="precedente.py")
+    for session, resources, workspace in (
+        (alice, [file, previous], tmp_path / "alice"),
+        (bob, [file], tmp_path / "bob"),
+    ):
+        tasks = plan(resources, workspace, DEMO_ACCOUNT, Naming())
+        Downloader(DemoHttp(), DEMO_ACCOUNT, archive=archive, user_session=session).run(tasks, workspace)
+    assert {r.id for r in archive.downloaded_catalog().resources} == {file.id, previous.id}
+    assert len(archive.downloaded_catalog(alice).resources) == 2
+    assert [r.id for r in archive.downloaded_catalog(bob).resources] == [file.id]
+    with pytest.raises(FadError):
+        archive.history(None)
 
 
 @pytest.fixture

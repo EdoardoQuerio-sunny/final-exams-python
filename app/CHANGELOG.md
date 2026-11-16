@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- All'avvio sono visibili i materiali già scaricati, dall'archivio DB e dalla raccolta
+  locale più recente. La cartella dei download viene ricordata automaticamente.
+
 - Suite, script di collaudo, temporanei, demo e anteprime riuniti nella cartella test
   della root. Aggiornati runner, configurazione pytest e percorsi degli output.
 

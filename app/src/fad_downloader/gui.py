@@ -1,7 +1,7 @@
 """Interfaccia italiana Tkinter. Tutte le operazioni lente passano dal worker."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event
@@ -11,10 +11,12 @@ import webbrowser
 from .observability import event, failure, span
 
 from .demo import DEMO_ACCOUNT, DemoHttp, catalog as demo_catalog
-from .domain import Catalog, FadError, Limits, Naming
+from .domain import Catalog, Course, FadError, Limits, Naming
 from .database import Archive
 from .state import (
     backup_state,
+    find_downloaded_collection,
+    load_downloaded_catalog,
     load_catalog,
     load_pending,
     preferences,
@@ -46,6 +48,8 @@ class App:
         self.account = None
         self.sso_session = False
         self.catalog = Catalog()
+        self.nodes = {}
+        self.local_view = False
         self.mapping = {}
         self.changes = {}
         self.limits = Limits()
@@ -131,6 +135,76 @@ class App:
             self.client, self.account = DemoHttp(self.cancel), DEMO_ACCOUNT
             self.scanned(demo_catalog())
         self.update_account_buttons()
+        if not demo:
+            window.after_idle(self.restore_downloaded_collection)
+
+    def restore_downloaded_collection(self, search_other_collections=True):
+        if self.future or self.closing:
+            return
+        workspace = Path(self.workspace.get())
+        fallback = Path.home() / "FAD"
+        session = self.db_session
+
+        def work():
+            if search_other_collections:
+                found = find_downloaded_collection(workspace, fallback)
+            elif (workspace / ".fad/manifest.json").is_file():
+                catalog, changes = load_downloaded_catalog(workspace)
+                found = (workspace, catalog, changes) if catalog.resources else None
+            else:
+                found = None
+            archived = self.archive.downloaded_catalog(session)
+            if found is None and not archived.resources:
+                return None
+            if found is None:
+                try:
+                    cached, _ = load_catalog(workspace)
+                except (FadError, OSError):
+                    cached = Catalog()
+                archived_ids = {r.id for r in archived.resources}
+                cached.resources = [r for r in cached.resources if r.id in archived_ids]
+                found = (workspace, cached, {})
+            selected, catalog, changes = found
+            resources = {r.id: r for r in catalog.resources}
+            courses = {c.id: c for c in catalog.courses}
+            course_names = {c.name: c.id for c in catalog.courses}
+            for resource in archived.resources:
+                if resource.id in resources:
+                    continue
+                if resource.course not in course_names:
+                    course_id = max(courses, default=0) + 1
+                    courses[course_id] = Course(course_id, resource.course, "")
+                    course_names[resource.course] = course_id
+                resources[resource.id] = replace(resource, course_id=course_names[resource.course])
+            used_courses = {r.course_id for r in resources.values()}
+            used_sections = {(r.course_id, r.section_id) for r in resources.values()}
+            catalog = Catalog(
+                [c for key, c in courses.items() if key in used_courses], list(resources.values()),
+                sections=[s for s in catalog.sections if (s.course_id, s.id) in used_sections],
+            )
+            changes["archived"] = [r.id for r in archived.resources]
+            try:
+                _, mapping = load_settings(selected)
+            except (FadError, OSError):
+                mapping = {}
+            return selected, catalog, changes, mapping
+
+        def finish(found):
+            if found is None:
+                return
+            selected, catalog, changes, mapping = found
+            self.workspace.set(str(selected))
+            self.mapping = mapping
+            self.catalog, self.changes, self.local_view = catalog, changes, True
+            self.populate()
+            self.status.set(
+                f"{len(catalog.resources)} materiali già scaricati. "
+                "Raccolta locale aperta; premi «Scansiona FAD» per aggiornarla dopo il login."
+            )
+
+        previous_status = self.status.get()
+        self.start(work, finish)
+        self.status.set(previous_status)
 
     def update_account_buttons(self):
         db_name = self.db_session.username if self.db_session else ""
@@ -458,8 +532,9 @@ class App:
             self.login_status.set("Inserisci lo username.")
             return
         self.invalidate()
-        self.catalog = Catalog()
-        self.populate()
+        if not self.local_view:
+            self.catalog = Catalog()
+            self.populate()
         self.account = None
 
         self.update_account_buttons()
@@ -521,6 +596,7 @@ class App:
         self.clear_session()
 
     def clear_session(self):
+        self.local_view = False
         self.sso_session = False
         if self.client:
             self.client.close()
@@ -572,6 +648,7 @@ class App:
         self.start(work, self.scanned)
 
     def scanned(self, catalog):
+        self.local_view = False
         if isinstance(catalog, tuple):
             catalog, self.changes = catalog
         self.catalog = catalog
@@ -639,7 +716,15 @@ class App:
                 values=(
                     resource.kind
                     + (
-                        " · nuovo"
+                        " · archiviato nel DB"
+                        if (resource.id in self.changes.get("archived", [])
+                            and (resource.id in self.changes.get("missing", [])
+                                 or resource.id not in self.changes.get("downloaded", [])))
+                        else " · file locale mancante"
+                        if resource.id in self.changes.get("missing", [])
+                        else " · scaricato"
+                        if resource.id in self.changes.get("downloaded", [])
+                        else " · nuovo"
                         if resource.id in self.changes.get("new", [])
                         else " · aggiornato"
                         if resource.id in self.changes.get("changed", [])
@@ -774,6 +859,9 @@ class App:
         if not resources:
             self.status.set("Nessuna risorsa da scaricare. Scansiona la FAD.")
             return
+        if any(not resource.url for resource in resources):
+            self.status.set("Premi «Scansiona FAD» per aggiornare i riferimenti dei materiali locali.")
+            return
         client, account, workspace = (
             self.client,
             self.account,
@@ -789,7 +877,14 @@ class App:
             downloader = Downloader(client, account, reauthenticate, self.archive, self.db_session,
                                     **transfer_options)
             tasks = plan(resources, workspace, account, naming, mapping)
-            return downloader.run(tasks, workspace, self.emit)
+            report = downloader.run(tasks, workspace, self.emit)
+            if not self.demo:
+                try:
+                    save_preferences(workspace, naming, self.limits)
+                except (FadError, OSError) as exc:
+                    failure("settings.remember_failed", exc)
+                    self.emit("Download concluso; impossibile ricordare la cartella per il prossimo avvio.")
+            return report
 
         self.start(work, self.downloaded)
 
@@ -1083,6 +1178,8 @@ class App:
                 self.append("Accesso DB riuscito.")
                 self.section_popups["Utenti database SQLite"].withdraw()
                 close()
+                self.local_view = False
+                self.restore_downloaded_collection(search_other_collections=False)
 
             self.start(work, finish)
 
