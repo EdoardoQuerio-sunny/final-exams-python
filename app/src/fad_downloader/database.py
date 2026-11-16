@@ -62,11 +62,14 @@ def now():
 
 
 def default_database_path(demo=False):
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+    configured = os.environ.get("FAD_DATABASE_DIR")
+    if configured:
+        directory = Path(configured).expanduser()
     else:
-        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-    return base / "fad-downloader" / ("demo.sqlite3" if demo else "archive.sqlite3")
+        application = Path(__file__).resolve().parents[2]
+        project = application.parent if (application / "pyproject.toml").is_file() else Path.cwd()
+        directory = project / "data"
+    return directory / ("demo.sqlite3" if demo else "archive.sqlite3")
 
 
 class Archive:

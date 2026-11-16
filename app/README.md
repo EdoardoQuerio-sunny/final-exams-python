@@ -58,8 +58,10 @@ La transazione comprende l'intera risorsa e i suoi allegati. I contenuti identic
 per utente; lo storico conserva ogni operazione. Se l'archiviazione fallisce, i file locali restano
 conservati, il report indica `archiviazione_fallita` e il task resta ritentabile.
 
-Database reale: `%LOCALAPPDATA%/fad-downloader/archive.sqlite3` su Windows;
-`$XDG_DATA_HOME/fad-downloader/archive.sqlite3` o `~/.local/share/fad-downloader/archive.sqlite3` su Linux.
+Database reale: `data/archive.sqlite3` nella directory principale del progetto,
+sia su Windows sia su Linux. Il database demo è `data/demo.sqlite3`.
+Da un pacchetto installato, la cartella `data` è relativa alla directory di avvio.
+`FAD_DATABASE_DIR` permette di scegliere una directory diversa; `data/` è esclusa da Git.
 `--database /percorso/archive.sqlite3` sceglie un file alternativo. SQLite è incluso in Python (`sqlite3`),
 quindi non richiede un server. La dipendenza PDF è `reportlab`.
 

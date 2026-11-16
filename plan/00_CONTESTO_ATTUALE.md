@@ -1,5 +1,14 @@
 # Contesto corrente - 16 novembre 2026
 
+## Ultima modifica: database nella directory del progetto
+
+Il percorso predefinito è ora `data/archive.sqlite3` nella root di questo progetto;
+il demo usa `data/demo.sqlite3`. Entrambi sono stati spostati da AppData con backup
+SQLite, verifica di integrità, identità e conteggi, quindi rimozione delle origini.
+Conservati utente, credenziali protette, storico e BLOB. Cartella `data/` privata ed
+esclusa da Git. `--database` prevale; `FAD_DATABASE_DIR` permette una directory alternativa.
+I test isolano anche questo percorso, senza usare il database reale del progetto.
+
 ## Ultima modifica: rimozione pianificazione
 
 Rimossi scheda Pianificazione, comandi CLI `schedule-*`, timer del runner GUI e modulo

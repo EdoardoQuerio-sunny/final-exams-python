@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +8,34 @@ from fad_downloader.demo import DATA, DEMO_ACCOUNT, DemoHttp, catalog
 from fad_downloader.domain import FadError, Naming, Result
 from fad_downloader.services import Downloader, plan
 from fad_downloader.storage import SafeRoot
+
+
+def test_default_database_stays_in_project_when_working_directory_changes(tmp_path, monkeypatch):
+    from fad_downloader import database
+
+    monkeypatch.delenv("FAD_DATABASE_DIR")
+    monkeypatch.chdir(tmp_path)
+    project = Path(database.__file__).resolve().parents[3]
+    assert database.default_database_path() == project / "data/archive.sqlite3"
+    assert database.default_database_path(demo=True) == project / "data/demo.sqlite3"
+
+
+def test_installed_database_uses_launch_directory(tmp_path, monkeypatch):
+    from fad_downloader import database
+
+    monkeypatch.delenv("FAD_DATABASE_DIR")
+    monkeypatch.setattr(database, "__file__", str(tmp_path / "site-packages/fad_downloader/database.py"))
+    monkeypatch.chdir(tmp_path)
+    assert database.default_database_path() == tmp_path / "data/archive.sqlite3"
+
+
+def test_database_directory_override_keeps_real_and_demo_separate(tmp_path, monkeypatch):
+    folder = tmp_path / "custom"
+    monkeypatch.setenv("FAD_DATABASE_DIR", str(folder))
+    archive, demo = Archive(), Archive(demo=True)
+    assert archive.path == folder / "archive.sqlite3"
+    assert demo.path == folder / "demo.sqlite3"
+    assert not archive.is_demo and demo.is_demo
 
 
 @pytest.fixture

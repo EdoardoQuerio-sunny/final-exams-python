@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Database reale e demo spostati nella cartella data del progetto; percorso esplicito
+  --database ancora supportato e directory personalizzabile con FAD_DATABASE_DIR.
+
 - Accesso DB in una finestra unica: errori visibili e riprovabili, chiusura soltanto
   dopo autenticazione riuscita e collegamento alla registrazione. Nessuna modifica alle credenziali esistenti.
 
