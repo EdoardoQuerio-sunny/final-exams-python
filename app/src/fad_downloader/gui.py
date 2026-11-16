@@ -56,6 +56,8 @@ class App:
         self.archive = Archive(database, demo=demo)
         self.db_session = self.archive.demo_session() if demo else None
         self.db_dialogs = []
+        self.db_login_dialog = None
+        self.db_login_register = False
         self.db_label = tk.StringVar(
             value="Utente DB: " + (self.db_session.username if self.db_session else "nessuno")
         )
@@ -986,48 +988,116 @@ class App:
             self.status.set("Log su file disabilitati.")
 
     def db_login(self, register=False):
-        username = simpledialog.askstring(
-            "Registrazione DB" if register else "Accesso DB",
-            "Nome utente DB (distinto dall'account FAD).\n"
-            "3-40 lettere a-z, numeri o . _ -, senza spazi né accenti.\n"
-            "Esempio: edoardo.querio",
-            parent=self.window,
-        )
-        if not username:
+        if self.future:
+            self.status.set("Attendi il completamento dell'operazione corrente.")
             return
-        password = simpledialog.askstring(
-            "Utente DB", "Password utente DB (da 8 a 1024 caratteri):",
-            show="*", parent=self.window,
-        )
-        if not password:
-            return
-        if register and password != simpledialog.askstring(
-            "Utente DB", "Ripeti password:", show="*", parent=self.window
-        ):
-            self.status.set("Le password non coincidono.")
-            return
-        previous = self.db_session
+        if self.db_login_dialog and self.db_login_dialog.winfo_exists():
+            if self.db_login_register == register:
+                self.db_login_dialog.lift()
+                return
+            self.db_login_dialog.destroy()
+        dialog = tk.Toplevel(self.window)
+        self.db_login_dialog, self.db_login_register = dialog, register
+        dialog.title("Registrazione DB" if register else "Accesso DB")
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        body = ttk.Frame(dialog, padding=20)
+        body.pack(fill="both", expand=True)
+        username = tk.StringVar(value=self.db_session.username if self.db_session and not register else "")
+        password, confirmation = tk.StringVar(), tk.StringVar()
+        message = tk.StringVar(value="Usa il nome utente scelto alla registrazione, non l'ID dell'archivio. "
+                              "L'account DB ? distinto dall'account Moodle.")
+        ttk.Label(body, text="Nome utente DB").pack(anchor="w")
+        user_entry = ttk.Entry(body, textvariable=username, width=42)
+        user_entry.pack(fill="x", pady=(4, 12))
+        ttk.Label(body, text="Password DB").pack(anchor="w")
+        password_entry = ttk.Entry(body, textvariable=password, show="?", width=42)
+        password_entry.pack(fill="x", pady=(4, 12))
+        entries = [user_entry, password_entry]
+        if register:
+            ttk.Label(body, text="Ripeti password (almeno 8 caratteri)").pack(anchor="w")
+            repeat = ttk.Entry(body, textvariable=confirmation, show="?", width=42)
+            repeat.pack(fill="x", pady=(4, 12))
+            entries.append(repeat)
+        ttk.Label(body, textvariable=message, wraplength=380, justify="left").pack(anchor="w", pady=8)
+        busy = [False]
 
-        def work():
-            if register:
-                self.archive.register(username, password)
-            session = self.archive.login(username, password)
-            if previous:
-                self.archive.logout(previous)
-            return session
+        def close():
+            if busy[0]:
+                return
+            password.set("")
+            confirmation.set("")
+            self.db_login_dialog = None
+            dialog.destroy()
 
-        def finish(session):
-            self.close_db_views()
-            self.db_session = session
-            self.update_account_buttons()
-            self.db_label.set("Utente DB: " + session.username)
-            base = Path.home() / ("FAD-demo" if self.demo else "FAD")
-            self.workspace.set(str(base / "utenti" / str(session.user_id)))
-            self.catalog, self.mapping = Catalog(), {}
-            self.populate()
-            self.status.set("Utente DB connesso. Scansiona FAD o apri il tuo archivio.")
+        def submit():
+            if busy[0] or self.future:
+                return
+            name, secret = username.get().strip(), password.get()
+            if not name or not secret:
+                message.set("Inserisci nome utente e password DB.")
+                return
+            if register and secret != confirmation.get():
+                message.set("Le password non coincidono.")
+                return
+            previous = self.db_session
+            busy[0] = True
+            for entry in entries:
+                entry.configure(state="disabled")
+            submit_button.configure(state="disabled")
+            message.set("Registrazione in corso?" if register else "Accesso DB in corso?")
 
-        self.start(work, finish)
+            def work():
+                try:
+                    if register:
+                        self.archive.register(name, secret)
+                    session = self.archive.login(name, secret)
+                    if previous:
+                        self.archive.logout(previous)
+                    return session, None
+                except Exception as exc:
+                    failure("db.access_failed", exc)
+                    error = str(exc) if isinstance(exc, FadError) else "Accesso DB non completato: riprova o controlla il database."
+                    if isinstance(exc, FadError) and exc.code == "AUTH_REQUIRED":
+                        error += " Usa il nome utente DB; se non hai un account, premi ?Crea un account DB?."
+                    return None, error
+
+            def finish(value):
+                session, error = value
+                busy[0] = False
+                for entry in entries:
+                    entry.configure(state="normal")
+                submit_button.configure(state="normal")
+                if error:
+                    message.set(error)
+                    self.status.set(error)
+                    self.append("Accesso DB non riuscito: " + error)
+                    password_entry.focus_set()
+                    return
+                self.close_db_views()
+                self.db_session = session
+                self.update_account_buttons()
+                self.db_label.set("Utente DB: " + session.username)
+                base = Path.home() / ("FAD-demo" if self.demo else "FAD")
+                self.workspace.set(str(base / "utenti" / str(session.user_id)))
+                self.catalog, self.mapping = Catalog(), {}
+                self.populate()
+                self.status.set("Accesso DB riuscito. Scansiona FAD o apri il tuo archivio.")
+                self.append("Accesso DB riuscito.")
+                self.section_popups["Utenti database SQLite"].withdraw()
+                close()
+
+            self.start(work, finish)
+
+        submit_button = ttk.Button(body, text="Registrati" if register else "Accedi", command=submit)
+        submit_button.pack(fill="x", pady=6)
+        if not register:
+            ttk.Button(body, text="Crea un account DB", command=lambda: self.db_login(True)).pack(fill="x", pady=4)
+        ttk.Button(body, text="Annulla", command=close).pack(fill="x", pady=4)
+        dialog.bind("<Return>", lambda _: submit())
+        dialog.bind("<Escape>", lambda _: close())
+        dialog.protocol("WM_DELETE_WINDOW", close)
+        user_entry.focus_set()
 
     def db_logout(self):
         if not self.db_session:

@@ -39,7 +39,14 @@ Nella nuova barra superiore:
 5. «Report PDF» genera con ReportLab il report personale: utente, data, corso, risorsa, esito, numero di file e byte. Il report può avere più pagine e non incorpora i contenuti dei BLOB.
 6. «Importa workspace» archivia i file già registrati nei manifest delle versioni precedenti. Hash e dimensioni vengono verificati; file mancanti o modificati non vengono importati. L'importazione è attribuita all'utente DB connesso e non ricostruisce le date storiche originali.
 
-La registrazione non crea utenti sulla FAD. Le password degli utenti DB sono conservate
+La registrazione non crea utenti sulla FAD.
+
+L'accesso DB usa una finestra unica con nome utente e password. Inserire il nome
+scelto alla registrazione, non l'ID numerico dell'archivio o le credenziali Moodle.
+In caso di errore la finestra resta aperta e permette di correggere i dati; si chiude
+solo dopo un accesso riuscito. «Crea un account DB» apre la registrazione.
+
+Le password degli utenti DB sono conservate
 con hash scrypt e salt casuale, non nel `.env`. Le sessioni DB scadono dopo 8 ore.
 Ogni query di storico, ripristino e report verifica la sessione e filtra per proprietario.
 Un workspace usato per scaricare/importare viene associato al database e all'utente DB;

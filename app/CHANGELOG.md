@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Accesso DB in una finestra unica: errori visibili e riprovabili, chiusura soltanto
+  dopo autenticazione riuscita e collegamento alla registrazione. Nessuna modifica alle credenziali esistenti.
+
 - Dopo il login la scansione non parte automaticamente: si avvia dal pulsante «Scansiona FAD».
 
 - I pulsanti DB e Moodle mostrano l'utente connesso dopo il login e tornano alla
