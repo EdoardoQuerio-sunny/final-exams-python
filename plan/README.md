@@ -1,10 +1,10 @@
 # Piano di realizzazione - FAD Downloader
 
-Ultimo esito: [check completo del 9 novembre](22_CHECK_COMPLETO_2026_11_09.md).
+Ultimo esito: [stato e gate del 16 novembre](25_STATO_E_GATE_2026_11_16.md).
 
 **Per riprendere il lavoro leggere prima [00_CONTESTO_ATTUALE.md](00_CONTESTO_ATTUALE.md).**
-Raccoglie lo stato al 9 novembre 2026, le istruzioni correnti dell'utente e le modifiche
-ancora da verificare. Le sezioni iniziali di questo piano descrivono anche scelte storiche;
+Raccoglie lo stato al 16 novembre 2026, le istruzioni correnti dell'utente e le verifiche
+ancora aperte. Le sezioni iniziali di questo piano descrivono anche scelte storiche;
 non sono un invito a ricominciare l'applicazione da zero. L'upload è attualmente rimandato.
 
 Versione 1.2 - aggiornamento del 26 ottobre 2026. Termine indicativo: fine novembre 2026.
@@ -13,12 +13,13 @@ Questi documenti guidano l'evoluzione del progetto descritto nel PDF. L'applicaz
 
 ## Ordine di lettura
 
-Gate per la produzione Linux: [collaudo corrente](18_COLLAUDO_PRODUZIONE.md).
+Gate per la produzione Linux: [stato corrente](25_STATO_E_GATE_2026_11_16.md).
+Il [collaudo del 26 ottobre](18_COLLAUDO_PRODUZIONE.md) conserva le evidenze storiche.
 
 Ultimo confronto degli originali: [integrità rispetto alla FAD](19_INTEGRITA_FAD.md).
 
 Ultimo controllo della completezza: [sito rispetto alla GUI](20_CONFRONTO_SITO_GUI.md).
-Evidenzia 33 riferimenti a materiali didattici assenti dal catalogo corrente dell'app.
+Le omissioni allora rilevate sono state corrette nel [registro 21](21_CORREZIONE_COMPLETEZZA.md).
 
 Ultimo aggiornamento operativo: [configurazione e collaudo](17_CONFIGURAZIONE_E_COLLAUDO.md).
 

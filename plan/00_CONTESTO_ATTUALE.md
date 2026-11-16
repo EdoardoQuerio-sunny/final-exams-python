@@ -1,4 +1,25 @@
-# Contesto corrente - 11 novembre 2026
+# Contesto corrente - 16 novembre 2026
+
+## Stato operativo e gate corrente
+
+Riferimento: [25_STATO_E_GATE_2026_11_16.md](25_STATO_E_GATE_2026_11_16.md).
+Base verificata: commit `10c3f79` dell'11 novembre, working tree inizialmente pulito.
+Le modifiche descritte nei registri del 9 novembre sono ora incluse nel commit;
+le indicazioni di modifiche locali non pubblicate in quei registri sono storiche.
+
+Verifica offline del 16 novembre: Windows 145 passati, 4 saltati (tre test GUI
+senza display e uno specifico Linux); Ubuntu WSL, Python 3.14.4, Xvfb e directory
+temporanea POSIX: 149 passati, nessuno saltato. Ruff, Bandit e pip check Windows
+superati. Nessun nuovo collaudo FAD, audit online o build eseguito oggi.
+
+Il vecchio blocco per 16 materiali non chiariti è superato dai registri 22 e 23.
+Il rilascio finale resta da chiudere: desktop Linux autonomo, prove residue su
+DNS/crash e dichiarazione del perimetro di completezza. I 22 quiz non revisionabili
+sono limiti osservati dell'accesso FAD; un redirect esterno rimane rifiutato.
+Upload rimandato. Nessuna messa in produzione o pubblicazione eseguita.
+
+Le sezioni seguenti conservano i risultati alle rispettive date; i conteggi del
+9 novembre precedono l'esclusione dei corsi non disponibili e il controllo quiz.
 
 ## Revisione del codice con le dispense Python Primi Passi
 

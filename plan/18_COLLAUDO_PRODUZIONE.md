@@ -1,5 +1,9 @@
 # Collaudo per produzione Linux — 26 ottobre 2026
 
+> Documento storico. Il gate corrente è nel [registro del 16 novembre](25_STATO_E_GATE_2026_11_16.md).
+> Il blocco per i 16 materiali riportato qui sotto è stato chiarito nei registri 22 e 23.
+> I risultati e i conteggi seguenti descrivono il collaudo del 26 ottobre.
+
 **Esito: NO-GO per la raccolta completa richiesta.** I controlli automatici passano,
 ma restano 16 attività/materiali senza file riconosciuto. Una pagina difettosa è stata
 corretta e verificata dal vivo. Un collegamento verso un altro host resta escluso

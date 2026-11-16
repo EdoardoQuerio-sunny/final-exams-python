@@ -252,7 +252,7 @@ diversi GB. `--exports-only` ricontrolla soltanto gli HTML usando il catalogo sa
 Legge internamente `.env`: eseguirlo solo nell'ambito di un collaudo reale autorizzato.
 I test sintetici del verificatore non contattano la rete.
 
-Per il gate di produzione Linux consultare [il collaudo finale](../plan/18_COLLAUDO_PRODUZIONE.md).
+Per il gate di produzione Linux consultare [lo stato corrente del rilascio](../plan/25_STATO_E_GATE_2026_11_16.md).
 Il candidato locale non è una dichiarazione di completezza del Moodle reale.
 Il bundle offline generato in `.verification-artifacts/` è specifico per Linux x86_64,
 CPython 3.14; contiene dipendenze bloccate con hash. A gate chiuso, dalla cartella `app`:
