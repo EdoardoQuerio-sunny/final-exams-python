@@ -186,6 +186,12 @@ class HttpClient:
         self.session.close()
         self.session.cookies.clear()
 
+    def clone(self):
+        client = HttpClient(self.cancel, self.limits)
+        client.session.headers.update(self.session.headers)
+        client.session.cookies.update(self.session.cookies.copy())
+        return client
+
     @monitored("network.request")
     def request(self, url, method="GET", allow_logout=False, **kwargs):
         start = time.monotonic()

@@ -5,6 +5,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path, PurePosixPath
+from threading import Lock
 from urllib.parse import quote, unquote, urlsplit
 import uuid
 
@@ -102,15 +103,75 @@ def load_settings(workspace):
 
 
 class Downloader:
-    def __init__(self, http, account, reauthenticate=None, archive=None, user_session=None):
+    def __init__(self, http, account, reauthenticate=None, archive=None, user_session=None,
+                 *, workers=1, resume_files=False, keep_versions=False):
+        if type(workers) is not int or not 1 <= workers <= 8:
+            raise FadError("CONFIG", "Il numero di download paralleli deve essere tra 1 e 8.")
         self.http, self.account = http, account
         self.archive, self.user_session = archive, user_session
         self.limits = getattr(http, "limits", Limits())
         self.reauthenticate = reauthenticate
         self.total_bytes = 0
+        self.workers, self.resume_files, self.keep_versions = workers, resume_files, keep_versions
+        self._budget_lock = Lock()
+
+    def consume(self, size):
+        with self._budget_lock:
+            if self.total_bytes + size > self.limits.run_bytes:
+                raise FadError("LIMIT", "Limite totale del download raggiunto.")
+            self.total_bytes += size
+
+    def _parallel(self, tasks, root, records):
+        """Coda limitata; solo il thread coordinatore modifica manifest e archivio."""
+        from concurrent.futures import ThreadPoolExecutor
+        from collections import deque
+
+        if not hasattr(self.http, "clone"):
+            raise FadError("CONFIG", "Il trasporto non supporta sessioni isolate.")
+        paths = [task.relative for task in tasks]
+        if len(set(paths)) != len(paths) or any(
+            a.startswith(b + "/") for a in paths for b in paths if a != b
+        ):
+            raise FadError("CONFIG", "Destinazioni sovrapposte nel piano parallelo.")
+
+        def work(task, old):
+            client = self.http.clone()
+            worker = Downloader(client, self.account, resume_files=self.resume_files)
+            worker.consume = self.consume
+            try:
+                check_cancel(client.cancel)
+                if task.resource.kind == "file":
+                    return worker.transfer(root, task.resource.url, task.relative, old,
+                                           task.resource.size)
+                if task.resource.kind not in SUPPORTED:
+                    raise FadError("UNSUPPORTED", "Tipo attività non supportato.")
+                return worker.export(root, task, old)
+            finally:
+                client.close()
+
+        source = iter(tasks)
+        with ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="fad") as pool:
+            pending = deque()
+            for task in source:
+                pending.append(pool.submit(work, task, records.get(task.resource.id)))
+                if len(pending) == self.workers:
+                    break
+            while pending:
+                future = pending.popleft()
+                try:
+                    yield future.result()
+                except (FadError, OSError) as exc:
+                    yield exc
+                task = next(source, None)
+                if task is not None:
+                    pending.append(pool.submit(work, task, records.get(task.resource.id)))
 
     @monitored("download.transfer")
     def transfer(self, root, url, relative, old=None, expected_size=None):
+        if self.resume_files:
+            from .resumable import transfer
+
+            return transfer(self, root, url, relative, old, expected_size)
         before = root.fingerprint(relative)
         if before and (not old or before != (old["size"], old["sha256"])):
             raise FadError("CONFLICT", "File locale modificato o estraneo: conservato.")
@@ -146,9 +207,7 @@ class Downloader:
                             )
                         first = False
                     size += len(chunk)
-                    self.total_bytes += len(chunk)
-                    if self.total_bytes > self.limits.run_bytes:
-                        raise FadError("LIMIT", "Limite totale del download raggiunto.")
+                    self.consume(len(chunk))
                     yield chunk
                 if expected_size is not None and size != expected_size:
                     raise FadError(
@@ -205,6 +264,7 @@ class Downloader:
 
     @monitored("download.run")
     def run(self, tasks, workspace, emit=lambda text: None):
+        tasks = list(tasks)
         root = SafeRoot(workspace, create=True)
         results = []
         self.total_bytes = 0
@@ -242,7 +302,9 @@ class Downloader:
             root.write_json(".fad/manifest.json", manifest)
             auth_failed = False
             reauthenticated = False
+            parallel = self._parallel(tasks, root, dict(manifest["records"])) if self.workers > 1 else None
             for task in tasks:
+                prepared = next(parallel) if parallel else None
                 r = task.resource
                 record = None
                 event("download.task_start", resource_id=r.id[:12], kind=r.kind)
@@ -256,6 +318,12 @@ class Downloader:
                     old = manifest["records"].get(r.id)
 
                     def execute():
+                        nonlocal prepared
+                        if prepared is not None:
+                            value, prepared = prepared, None
+                            if isinstance(value, Exception):
+                                raise value
+                            return value
                         if r.kind == "file":
                             return self.transfer(root, r.url, task.relative, old, r.size)
                         return self.export(root, task, old)
@@ -286,6 +354,10 @@ class Downloader:
                             "updated": datetime.now(timezone.utc).isoformat(),
                         }
                     )
+                    if self.keep_versions:
+                        from .versions import retain
+
+                        retain(root, r.id, record)
                     manifest["records"][r.id] = record
                     root.write_json(".fad/manifest.json", manifest)
                     results.append(Result(r.id, r.name, status, record["path"]))

@@ -1,0 +1,136 @@
+from dataclasses import replace
+from threading import Barrier, Event, Lock
+
+import pytest
+
+from fad_downloader.demo import DEMO_ACCOUNT, DemoHttp, catalog
+from fad_downloader.domain import FadError, Limits, Naming, identifier
+from fad_downloader.services import Downloader, plan, verify
+from fad_downloader.storage import SafeRoot
+from fad_downloader.versions import list_versions, restore_version
+
+
+class Response:
+    def __init__(self, url, status, headers, chunks):
+        self.url, self.status_code, self.headers, self.data = url, status, headers, chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+
+class ResumeHttp:
+    def __init__(self):
+        self.cancel = Event()
+        self.limits = Limits()
+        self.requests = []
+        self.responses = []
+
+    def request(self, url, **kwargs):
+        self.requests.append(kwargs["headers"])
+        return self.responses.pop(0)
+
+    def chunks(self, response):
+        for item in response.data:
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
+
+def test_range_resume_after_interruption(tmp_path):
+    resource = replace(catalog().resources[0], size=6)
+    tasks = plan([resource], tmp_path, DEMO_ACCOUNT, Naming())
+    http = ResumeHttp()
+    http.responses = [Response(resource.url, 200, {"ETag": '"v1"', "Content-Length": "6"},
+                               [b"abc", FadError("NETWORK", "Interrotto")]),
+                      Response(resource.url, 206, {"ETag": '"v1"', "Content-Length": "3",
+                               "Content-Range": "bytes 3-5/6"}, [b"def"])]
+    downloader = Downloader(http, DEMO_ACCOUNT, resume_files=True)
+    assert downloader.run(tasks, tmp_path)["counts"] == {"fallito": 1}
+    assert not (tmp_path / tasks[0].relative).exists()
+    assert downloader.run(tasks, tmp_path)["counts"] == {"scaricato": 1}
+    assert http.requests[1]["Range"] == "bytes=3-"
+    assert http.requests[1]["If-Range"] == '"v1"'
+    assert (tmp_path / tasks[0].relative).read_bytes() == b"abcdef"
+    assert verify(tmp_path)["issues"] == []
+
+
+@pytest.mark.parametrize("status,etag,range_value,expected", [
+    (200, '"v2"', None, b"uvwxyz"),
+    (206, '"v2"', "bytes 3-5/6", None),
+    (206, '"v1"', "bytes 2-5/6", None),
+])
+def test_changed_representation_never_concatenated(tmp_path, status, etag, range_value, expected):
+    r = replace(catalog().resources[0], size=6)
+    tasks = plan([r], tmp_path, DEMO_ACCOUNT, Naming())
+    http = ResumeHttp()
+    headers = {"ETag": etag, "Content-Length": "6" if status == 200 else "3"}
+    if range_value:
+        headers["Content-Range"] = range_value
+    http.responses = [Response(r.url, 200, {"ETag": '"v1"'},
+                               [b"abc", FadError("NETWORK", "Interrotto")]),
+                      Response(r.url, status, headers, [expected or b"def"])]
+    downloader = Downloader(http, DEMO_ACCOUNT, resume_files=True)
+    downloader.run(tasks, tmp_path)
+    result = downloader.run(tasks, tmp_path)
+    if expected:
+        assert (tmp_path / tasks[0].relative).read_bytes() == expected
+    else:
+        assert result["counts"] == {"fallito": 1}
+        assert not (tmp_path / tasks[0].relative).exists()
+
+
+def test_version_history_restores_original_and_assets(tmp_path):
+    tasks = plan(catalog().resources, tmp_path, DEMO_ACCOUNT, Naming())
+    downloader = Downloader(DemoHttp(), DEMO_ACCOUNT, keep_versions=True)
+    downloader.run(tasks, tmp_path)
+    for task in tasks:
+        versions = list_versions(tmp_path, task.resource.id)
+        assert len(versions) == 1
+        restored = restore_version(tmp_path, DEMO_ACCOUNT, task.resource.id, 1)
+        source = tmp_path / versions[0]["record"]["path"]
+        assert (tmp_path / restored["paths"][0]).read_bytes() == source.read_bytes()
+
+
+def test_parallel_uses_isolated_clients_and_shared_budget(tmp_path):
+    barrier, mutex = Barrier(2), Lock()
+    active, peak = [0], [0]
+
+    class ParallelHttp(DemoHttp):
+        limits = Limits(run_bytes=5)
+
+        def clone(self):
+            return ParallelHttp(self.cancel)
+
+        def chunks(self, response, limit=None):
+            with mutex:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            barrier.wait(timeout=5)
+            try:
+                yield b"abc"
+            finally:
+                with mutex:
+                    active[0] -= 1
+
+    base = catalog().resources[0]
+    resources = [replace(base, id=identifier(str(i)), size=3) for i in range(2)]
+    tasks = plan(resources, tmp_path, DEMO_ACCOUNT, Naming())
+    # DemoResponse declares its original length; use a matching response.
+    ParallelHttp.request = lambda self, url, **kw: Response(url, 200,
+                                                            {"Content-Length": "3"}, [])
+    report = Downloader(ParallelHttp(), DEMO_ACCOUNT, workers=2).run(tasks, tmp_path)
+    assert peak[0] == 2
+    assert report["counts"] == {"scaricato": 1, "fallito": 1}
+    assert verify(tmp_path)["issues"] == []
+
+
+def test_version_object_corruption_cannot_restore(tmp_path):
+    tasks = plan(catalog().resources[:1], tmp_path, DEMO_ACCOUNT, Naming())
+    Downloader(DemoHttp(), DEMO_ACCOUNT, keep_versions=True).run(tasks, tmp_path)
+    entry = list_versions(tmp_path, tasks[0].resource.id)[0]
+    SafeRoot(tmp_path).write(entry["record"]["object"], [b"corrotto"])
+    with pytest.raises(FadError, match="corrotto"):
+        restore_version(tmp_path, DEMO_ACCOUNT, tasks[0].resource.id, 1)

@@ -59,6 +59,9 @@ class DemoHttp:
     def request(self, url, **kwargs):
         return DemoResponse(url)
 
+    def clone(self):
+        return DemoHttp(self.cancel)
+
     def chunks(self, response, limit=None):
         yield DATA
 
