@@ -1,6 +1,7 @@
 """Pianificazione deterministica, download e report condivisi da GUI e CLI."""
 
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import asdict
 from datetime import datetime, timezone
 from html import escape
@@ -269,7 +270,7 @@ class Downloader:
         root = SafeRoot(workspace, create=True)
         results = []
         self.total_bytes = 0
-        with root.lock():
+        with root.lock(), ExitStack() as cleanup:
             manifest = load_manifest(root, self.account)
             if self.archive:
                 user_id = self.archive.validate_session(self.user_session)
@@ -312,6 +313,14 @@ class Downloader:
                                    for item in [old, *old.get("assets", [])]):
                         retain(root, task.resource.id, old)
             parallel = self._parallel(tasks, root, dict(manifest["records"])) if self.workers > 1 else None
+            if parallel:
+                def close_parallel(error_type, error, traceback):
+                    if error_type is not None:
+                        self.http.cancel.set()
+                    parallel.close()
+                    return False
+
+                cleanup.push(close_parallel)
             for task in tasks:
                 prepared = next(parallel) if parallel else None
                 r = task.resource

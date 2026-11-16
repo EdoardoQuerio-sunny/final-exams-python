@@ -30,7 +30,10 @@ class ResumeHttp:
 
     def request(self, url, **kwargs):
         self.requests.append(kwargs["headers"])
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
     def chunks(self, response):
         for item in response.data:
@@ -148,3 +151,34 @@ def test_parallel_http_sessions_share_only_throttle_and_cancel():
     child.close()
     assert parent.session.cookies.get("MoodleSession") == "synthetic"
     parent.close()
+
+
+def test_unsatisfiable_range_restarts_without_concatenation(tmp_path):
+    r = replace(catalog().resources[0], size=3)
+    tasks = plan([r], tmp_path, DEMO_ACCOUNT, Naming())
+    http = ResumeHttp()
+    http.responses = [Response(r.url, 200, {"ETag": '"v1"'},
+                               [b"abc", FadError("NETWORK", "Interrotto")]),
+                      FadError("RANGE_NOT_SATISFIABLE", "HTTP 416"),
+                      Response(r.url, 200, {"ETag": '"v2"', "Content-Length": "3"}, [b"xyz"])]
+    downloader = Downloader(http, DEMO_ACCOUNT, resume_files=True)
+    downloader.run(tasks, tmp_path)
+    assert downloader.run(tasks, tmp_path)["counts"] == {"scaricato": 1}
+    assert "Range" in http.requests[1] and "Range" not in http.requests[2]
+    assert (tmp_path / tasks[0].relative).read_bytes() == b"xyz"
+    assert not list((tmp_path / ".fad/partials").glob("*.bin"))
+
+
+def test_versions_preserve_both_representations(tmp_path):
+    r = replace(catalog().resources[0], size=3)
+    tasks = plan([r], tmp_path, DEMO_ACCOUNT, Naming())
+    http = ResumeHttp()
+    http.responses = [Response(r.url, 200, {"ETag": '"v1"'}, [b"abc"]),
+                      Response(r.url, 200, {"ETag": '"v2"'}, [b"xyz"])]
+    downloader = Downloader(http, DEMO_ACCOUNT, resume_files=True, keep_versions=True)
+    downloader.run(tasks, tmp_path)
+    downloader.run(tasks, tmp_path)
+    assert len(list_versions(tmp_path, r.id)) == 2
+    restored = restore_version(tmp_path, DEMO_ACCOUNT, r.id, 1)
+    assert (tmp_path / restored["paths"][0]).read_bytes() == b"abc"
+    assert (tmp_path / tasks[0].relative).read_bytes() == b"xyz"
