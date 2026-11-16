@@ -16,9 +16,9 @@ if [[ ${1:-} == --worker ]]; then
     release_python="$work/release/bin/python"
     if [[ -f .verification-artifacts/requirements-production-linux.lock ]]; then
         "$release_python" -m pip install --no-index --require-hashes --find-links .verification-artifacts/wheelhouse-linux -r .verification-artifacts/requirements-production-linux.lock
-        "$release_python" -m pip install --no-index --no-deps "$work/fad_downloader-0.2.0-py3-none-any.whl"
+        "$release_python" -m pip install --no-index --no-deps "$work/fad_downloader-0.3.0-py3-none-any.whl"
     else
-        "$release_python" -m pip install --disable-pip-version-check "$work/fad_downloader-0.2.0-py3-none-any.whl"
+        "$release_python" -m pip install --disable-pip-version-check "$work/fad_downloader-0.3.0-py3-none-any.whl"
     fi
     "$release_python" -B -m pip check
     "$work/release/bin/fad-downloader" --version
@@ -34,11 +34,11 @@ if [[ ${1:-} == --worker ]]; then
         uv="$work/release/bin/uv"
         "$uv" python install --help > "$work/uv-python-help.txt"
         grep -q -- '--install-dir' "$work/uv-python-help.txt"
-        "$uv" python install --install-dir "$work/pythons" 3.10 3.12
-        for python_version in 3.10 3.12; do
+        "$uv" python install --install-dir "$work/pythons" 3.11 3.12
+        for python_version in 3.11 3.12; do
             "$uv" venv --python "$python_version" --seed "$work/python-$python_version"
             compatibility_python="$work/python-$python_version/bin/python"
-            "$compatibility_python" -m pip install --disable-pip-version-check "$work/fad_downloader-0.2.0-py3-none-any.whl" pytest pypdf
+            "$compatibility_python" -m pip install --disable-pip-version-check "$work/fad_downloader-0.3.0-py3-none-any.whl" pytest pypdf
             "$compatibility_python" -B --version
             "$compatibility_python" -m pip check
             xvfb-run -a "$compatibility_python" -B -m pytest -q -rs -p no:cacheprovider "--basetemp=$work/tests-$python_version" tests
@@ -57,6 +57,6 @@ mount_dir=$(mktemp -d "$project_app/.verification-posix-XXXXXX")
 test ! -L "$mount_dir"
 mount -t tmpfs -o size=1536m,mode=1777 tmpfs "$mount_dir"
 trap 'umount "$mount_dir"' EXIT
-cp .verification-artifacts/fad_downloader-0.2.0-py3-none-any.whl "$mount_dir/"
-chmod 644 "$mount_dir/fad_downloader-0.2.0-py3-none-any.whl"
+cp .verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl "$mount_dir/"
+chmod 644 "$mount_dir/fad_downloader-0.3.0-py3-none-any.whl"
 runuser -u "$test_user" -- bash "$project_app/check_production_linux.sh" --worker "$mount_dir" "${3:-}"

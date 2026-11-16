@@ -26,11 +26,11 @@ try {
     Invoke-Check -m build --no-isolation --outdir .verification-artifacts
     # A build run by a sandbox account must remain readable by the project owner.
     $projectOwner = (Get-Acl -LiteralPath 'pyproject.toml').Owner
-    foreach ($packageFile in @('.verification-artifacts/fad_downloader-0.2.0-py3-none-any.whl', '.verification-artifacts/fad_downloader-0.2.0.tar.gz')) {
+    foreach ($packageFile in @('.verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl', '.verification-artifacts/fad_downloader-0.3.0.tar.gz')) {
         & icacls $packageFile /grant "${projectOwner}:(R)"
         if ($LASTEXITCODE -ne 0) { throw 'Impossibile rendere leggibile il pacchetto al proprietario del progetto.' }
     }
-    Invoke-Check -m pip install --no-index --no-deps --upgrade --target .verification-installed .verification-artifacts/fad_downloader-0.2.0-py3-none-any.whl
+    Invoke-Check -m pip install --no-index --no-deps --upgrade --target .verification-installed .verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl
     $previousPythonPath = $env:PYTHONPATH
     try {
         $env:PYTHONPATH = Join-Path $PSScriptRoot '.verification-installed'

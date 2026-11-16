@@ -40,7 +40,7 @@ def main():
         raise RuntimeError("Wheel mancanti: lock incompleto")
     (artifacts / "requirements-production-linux.lock").write_text("\n".join(locked[n] for n in sorted(locked)) + "\n", encoding="utf-8")
     checked = [artifacts / name for name in (
-        "fad_downloader-0.2.0-py3-none-any.whl", "fad_downloader-0.2.0.tar.gz",
+        "fad_downloader-0.3.0-py3-none-any.whl", "fad_downloader-0.3.0.tar.gz",
         "requirements-production-linux.lock",
     )]
     (artifacts / "SHA256SUMS").write_text("".join(

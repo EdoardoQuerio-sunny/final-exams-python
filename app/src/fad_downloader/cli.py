@@ -15,7 +15,7 @@ from .observability import configure, event, failure, monitored
 
 
 def parser():
-    p = argparse.ArgumentParser(description="FAD Downloader 0.2.0 - GNU/Linux")
+    p = argparse.ArgumentParser(description="FAD Downloader 0.3.0 - GNU/Linux")
     p.add_argument("--database", type=Path, help="File SQLite degli utenti e dei BLOB")
     p.add_argument("--db-user", help="Utente del database (distinto dall'account FAD)")
     p.add_argument("--version", action="version", version=__version__)
@@ -297,6 +297,7 @@ def _execute(args):
 
                 account = import_session(client, args.session_file)
                 moodle.account = account
+                moodle.sesskey = client.sso_sesskey
             else:
                 account = moodle.login(username, password)
             try:

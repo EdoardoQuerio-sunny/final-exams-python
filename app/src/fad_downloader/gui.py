@@ -61,7 +61,7 @@ class App:
             value="Utente DB: " + (self.db_session.username if self.db_session else "nessuno")
         )
         self.buttons = []
-        window.title("FAD Downloader 0.2.0" + (" - Demo offline" if demo else ""))
+        window.title("FAD Downloader 0.3.0" + (" - Demo offline" if demo else ""))
         window.geometry("1220x860")
         window.minsize(1050, 740)
         apply_theme(window)
