@@ -68,3 +68,38 @@ def test_update_rejects_foreign_hosts_without_network(tmp_path):
     updater = Updater(tmp_path)
     with pytest.raises(FadError, match="Host"):
         updater.fetch("https://evil.test/update.whl", 100)
+
+
+def test_runtime_copy_checks_dependency_closure_and_ignores_inactive_extras(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pathlib import Path
+
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("alpha", "beta"):
+        (source / f"{name}.py").write_text(f"VALUE = '{name}'")
+    distributions = {
+        "alpha": SimpleNamespace(version="1.0", metadata={"Name": "alpha"},
+            requires=["beta>=2", "unused[extra]; python_version < '1'"],
+            files=[Path("alpha.py"), Path("../bin/not-runtime")],
+            locate_file=lambda item: source / item),
+        "beta": SimpleNamespace(version="2.0", metadata={"Name": "beta"}, requires=[],
+            files=[Path("beta.py")], locate_file=lambda item: source / item),
+    }
+    monkeypatch.setattr("fad_downloader.updates.metadata.distribution", lambda name: distributions[name])
+    library = tmp_path / "library"
+    Updater.copy_dependencies(["alpha>=1"], library)
+    assert {p.name for p in library.iterdir()} == {"alpha.py", "beta.py"}
+    with pytest.raises(FadError, match="incompatibili"):
+        Updater.copy_dependencies(["alpha>=2"], library)
+
+
+def test_first_update_can_roll_back_to_base_without_reapplying_auto_update(tmp_path):
+    updater = Updater(tmp_path)
+    info, data = fixture_release()
+    updater.fetch = lambda url, limit: json.dumps(info).encode() if "api.github.com" in url else data
+    updater.stage(install=lambda env, wheel: None)
+    updater.automatic(True)
+    updater.rollback()
+    assert updater.root.json("active.json")["environment"] == "base"
+    assert updater.root.json("automatic.json")["enabled"] is False

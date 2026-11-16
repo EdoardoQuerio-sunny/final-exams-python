@@ -3,17 +3,21 @@
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 # Interpreti locali verificati, argv senza shell.
 import subprocess  # nosec B404
 import sys
-import sysconfig
+import shutil
+from importlib import metadata
+from email.parser import Parser
 import time
 from urllib.parse import urlsplit
 import uuid
 import venv
 
 import requests
+from packaging.requirements import Requirement
 
 from . import __version__
 from .domain import FadError
@@ -140,28 +144,29 @@ class Updater:
                 self.install(destination, self.root.root / wheel_path)
             previous = self.root.json("active.json", {})
             active = {"version": release["version"], "environment": generation,
-                      "previous": previous.get("environment")}
+                      "previous": previous.get("environment") or "base"}
             self.root.write_json("active.json", active)
             return {"updated": True, "version": release["version"], "restart_required": True}
 
     @staticmethod
     def install(destination, wheel):
-        venv.EnvBuilder(with_pip=True, system_site_packages=True).create(destination)
+        venv.EnvBuilder(with_pip=True).create(destination)
         python = destination / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        # Quando il launcher è in un venv, system_site_packages eredita solo il
-        # Python base. Rende disponibili anche le dipendenze già installate nell'app;
-        # la nuova wheel ha precedenza e pip check rifiuta requisiti incompatibili.
         library = destination / ("Lib/site-packages" if os.name == "nt" else
                                  f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
-        inherited = sorted({sysconfig.get_path("purelib"), sysconfig.get_path("platlib")})
-        if any("\n" in p or "\r" in p for p in inherited):
-            raise FadError("UPDATE", "Percorso dipendenze non valido.")
-        (library / "fad_parent_dependencies.pth").write_text("\n".join(inherited) + "\n", encoding="utf-8")
+        from zipfile import ZipFile
+
+        with ZipFile(wheel) as archive:
+            name = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+            requirements = Parser().parsestr(archive.read(name).decode()).get_all("Requires-Dist", [])
+        Updater.copy_dependencies(requirements, library)
         environment = dict(os.environ)
         environment.pop("PYTHONPATH", None)
         environment.pop("PYTHONHOME", None)
-        commands = [[str(python), "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)],
+        commands = [[str(python), "-m", "pip", "install", "--no-index", "--no-deps", "--ignore-installed", str(wheel)],
                     [str(python), "-m", "pip", "check"],
+                    [str(python), "-c", "import fad_downloader,sys; from pathlib import Path; "
+                     "assert Path(fad_downloader.__file__).is_relative_to(Path(sys.prefix))"],
                     [str(python), "-m", "fad_downloader", "--version"]]
         try:
             for command in commands:
@@ -169,6 +174,42 @@ class Updater:
                                stderr=subprocess.PIPE, timeout=180, env=environment)
         except (subprocess.SubprocessError, OSError):
             raise FadError("UPDATE", "Installazione isolata fallita: versione attiva conservata.") from None
+
+    @staticmethod
+    def copy_dependencies(requirements, library):
+        """Copia solo la chiusura runtime già installata; nessun indice di rete."""
+        pending, copied = list(requirements), set()
+        while pending:
+            requirement = Requirement(pending.pop())
+            if requirement.marker and not requirement.marker.evaluate():
+                continue
+            if requirement.url or requirement.extras:
+                raise FadError("UPDATE", "Dipendenza URL/extra richiede installazione esplicita.")
+            try:
+                distribution = metadata.distribution(requirement.name)
+                if not requirement.specifier.contains(distribution.version):
+                    raise FadError("UPDATE", "Dipendenze installate incompatibili con la nuova release.")
+                name = distribution.metadata["Name"].lower().replace("_", "-")
+                if name in copied:
+                    continue
+                copied.add(name)
+                files = distribution.files
+                if not files:
+                    raise FadError("UPDATE", "Dipendenza priva di inventario: reinstallare la base.")
+                pending.extend(distribution.requires or [])
+                for item in files:
+                    relative = Path(str(item))
+                    # Script e risorse esterni a site-packages non servono al runtime.
+                    if relative.is_absolute() or ".." in relative.parts or relative.suffix == ".pyc":
+                        continue
+                    source = Path(distribution.locate_file(item))
+                    if not source.is_file():
+                        continue
+                    target = library / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+            except metadata.PackageNotFoundError:
+                raise FadError("UPDATE", "Dipendenza nuova assente: aggiornare esplicitamente la base.") from None
 
     def rollback(self):
         with self.root.lock():
@@ -178,6 +219,7 @@ class Updater:
                 raise FadError("UPDATE", "Nessuna versione precedente da riattivare.")
             self.root.write_json("active.json", {"environment": previous,
                                                 "previous": active["environment"]})
+            self.root.write_json("automatic.json", {"enabled": False, "repository": self.repository})
             return {"restart_required": True}
 
     def automatic(self, enabled):
@@ -198,6 +240,8 @@ def launch():
             print(str(exc), file=sys.stderr)
     active = updater.root.json("active.json", {})
     environment = active.get("environment")
+    if environment == "base":
+        environment = None
     if environment:
         if not re.fullmatch(r"\d+\.\d+\.\d+-[0-9a-f]{32}", environment):
             raise FadError("UPDATE", "Ambiente aggiornamento non valido.")
