@@ -11,9 +11,9 @@ from fad_downloader.services import Downloader, plan
 
 
 def main():
-    project = Path(__file__).resolve().parent
-    base = project / "demo-database"
-    base.mkdir(exist_ok=True)
+    project = Path(__file__).resolve().parents[1]
+    base = project / "artifacts/demo-database"
+    base.mkdir(parents=True, exist_ok=True)
     archive = Archive(base / "demo.sqlite3", demo=True)
     session = archive.demo_session()
     for username, password in (("studente1", "DemoStudente1!"), ("studente2", "DemoStudente2!")):

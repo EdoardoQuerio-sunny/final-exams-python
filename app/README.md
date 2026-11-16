@@ -19,7 +19,7 @@ servizi simulati: nessuna consegna reale è stata inviata durante lo sviluppo.
 & "./app/.venv-verifica/Scripts/python.exe" -m fad_downloader --demo
 ```
 
-Rimuovere `--demo` per accedere alla FAD. `preview_gui.py` cattura una schermata e chiude automaticamente la finestra: non è il launcher.
+Rimuovere `--demo` per accedere alla FAD. `test/scripts/preview_gui.py` cattura una schermata e chiude automaticamente la finestra: non è il launcher.
 Il comando parte dalla cartella principale del progetto. Per avviare dall'IDE aprire
 `app/run.py` e selezionare `app/.venv-verifica/Scripts/python.exe`, con le dipendenze
 0.3.0 installate. Gli ambienti precedenti esterni al progetto non sono stati aggiornati.
@@ -59,7 +59,7 @@ per utente; lo storico conserva ogni operazione. Se l'archiviazione fallisce, i 
 conservati, il report indica `archiviazione_fallita` e il task resta ritentabile.
 
 Database reale: `data/archive.sqlite3` nella directory principale del progetto,
-sia su Windows sia su Linux. Il database demo è `data/demo.sqlite3`.
+sia su Windows sia su Linux. Il database demo è `test/artifacts/data/demo.sqlite3`.
 Da un pacchetto installato, la cartella `data` è relativa alla directory di avvio.
 `FAD_DATABASE_DIR` permette di scegliere una directory diversa; `data/` è esclusa da Git.
 `--database /percorso/archive.sqlite3` sceglie un file alternativo. SQLite è incluso in Python (`sqlite3`),
@@ -82,8 +82,8 @@ prima di copiare anche il file DB, oppure usare strumenti che gestiscono corrett
 La GUI demo apre `studente1`; usare «Accedi DB» per provare `studente2` e verificare la separazione.
 Il database reale non viene popolato con account o password predefiniti.
 La modalità demo non consente il login FAD reale né l'importazione di workspace reali nel DB dimostrativo.
-`create_demo_archive.py` crea un esempio offline sotto `demo-database/`, con due utenti,
-download BLOB e un [report PDF dimostrativo](examples/report_download_studente1.pdf).
+`test/scripts/create_demo_archive.py` crea un esempio offline sotto `test/artifacts/demo-database/`, con due utenti,
+download BLOB e un [report PDF dimostrativo](../test/examples/report_download_studente1.pdf).
 I PDF non sovrascrivono file esistenti: scegliere una nuova destinazione.
 
 ```bash
@@ -186,7 +186,7 @@ piani precedenti. La scansione conserva comunque il catalogo completo.
 ```bash
 fad-downloader plan --demo --course-id 1
 fad-downloader plan --demo --course-id 1 --resource-id ID_OGGETTO
-fad-downloader download --demo --course-id 1 --resource-id ID_OGGETTO --workspace ./demo-workspace
+fad-downloader download --demo --course-id 1 --resource-id ID_OGGETTO --workspace ../test/artifacts/demo-workspace
 ```
 
 Sostituire `ID_OGGETTO` con un ID mostrato dall'anteprima.
@@ -258,54 +258,35 @@ in simulazione, che continua a non scrivere materiali o stato del workspace.
 
 ## Test e build
 
-La scansione include ora anche gli allegati introduttivi dei compiti, le consegne
-già presenti e i PDF di feedback, conservando il collegamento al compito. Queste sono
-operazioni di lettura. Su richiesta dell'utente sono stati rimossi l'inserimento del
-token API Moodle e i flussi dipendenti di upload e adapter API. I link file con parametro `time` numerico
-sono riconosciuti. Dopo l'aggiornamento riavviare l'app e premere «Scansiona FAD» per
-aggiornare anche i cataloghi salvati prima della correzione.
+Suite automatica, script di collaudo, anteprime ed evidenze sono raccolti nella
+cartella [test](../test/README.md), nella root del progetto. Il codice applicativo
+rimane in `app/src/`; i database reali sono separati dai dati di prova.
 
-Il [confronto diretto con la FAD](../plan/19_INTEGRITA_FAD.md) documenta dimensioni,
-SHA256, export e BLOB. `python verify_fad_integrity.py` ripete la prova reale sul più
-recente collaudo in `.verification-live/`, senza sovrascriverne i download; può trasferire
-diversi GB. `--exports-only` ricontrolla soltanto gli HTML usando il catalogo salvato.
-Legge internamente `.env`: eseguirlo solo nell'ambito di un collaudo reale autorizzato.
-I test sintetici del verificatore non contattano la rete.
+Dalla directory principale del progetto:
 
-Per il gate di produzione Linux consultare [lo stato corrente del rilascio](../plan/25_STATO_E_GATE_2026_11_16.md).
-Il candidato locale non è una dichiarazione di completezza del Moodle reale.
-Il bundle offline generato in `.verification-artifacts/` è specifico per Linux x86_64,
-CPython 3.14; contiene dipendenze bloccate con hash. A gate chiuso, dalla cartella `app`:
-
-```bash
-(cd .verification-artifacts && sha256sum -c SHA256SUMS)
-python3 -m venv .venv-produzione-linux
-.venv-produzione-linux/bin/python -m pip install --no-index --require-hashes --find-links .verification-artifacts/wheelhouse-linux -r .verification-artifacts/requirements-production-linux.lock
-.venv-produzione-linux/bin/python -m pip install --no-index --no-deps .verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl
-.venv-produzione-linux/bin/fad-downloader --env-file .env
+```powershell
+& ./app/.venv-verifica/Scripts/python.exe -B -m pytest -q
+powershell -ExecutionPolicy Bypass -File ./test/scripts/check_windows.ps1
 ```
 
-Usare un filesystem Linux con permessi POSIX per credenziali e dati di produzione.
-Gli account DB ordinari si registrano dall'app; i DB sotto `.verification-live/` sono
-solo archivi di collaudo con utenze temporanee, separati dall'archivio di produzione.
+Gli script Linux si trovano in `test/scripts/`. Log, cache, temporanei e pacchetti
+vengono salvati sotto `test/artifacts/`; il bundle offline e il lock con SHA256 sono
+in `test/artifacts/.verification-artifacts/`. Il bundle corrente è specifico per
+Linux x86_64 / CPython 3.14.
 
-Ambiente Windows dedicato: `.venv-verifica/` (non versionato). Dopo averlo creato
-con `python -m venv .venv-verifica`, installare con il suo interprete
-`-m pip install -e '.[dev]' setuptools wheel`.
-`powershell -ExecutionPolicy Bypass -File ./check_windows.ps1` ripete test, Ruff,
-Bandit, controllo dipendenze, build e prova della wheel installata separatamente.
-Gli esiti dei test saltati devono essere letti: un display mancante lascia aperti i test GUI.
-`smoke_release.py` prova due utenti, download demo, integrità, storico e PDF
-con dati temporanei nella sola directory `.verification-smoke/`.
+Installazione del candidato offline, dalla directory principale del progetto:
 
 ```bash
-python -m pip install -e '.[dev]'
-python -m pytest -q
-python -m ruff check src tests
-python -m bandit -r src/fad_downloader
-python -m build
+(cd test/artifacts/.verification-artifacts && sha256sum -c SHA256SUMS)
+python3 -m venv app/.venv-produzione-linux
+app/.venv-produzione-linux/bin/python -m pip install --no-index --require-hashes --find-links test/artifacts/.verification-artifacts/wheelhouse-linux -r test/artifacts/.verification-artifacts/requirements-production-linux.lock
+app/.venv-produzione-linux/bin/python -m pip install --no-index --no-deps test/artifacts/.verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl
+app/.venv-produzione-linux/bin/fad-downloader --env-file app/.env
 ```
 
-Senza display Linux usare `xvfb-run -a python -m pytest -q`. I test bloccano rete e isolano configurazione globale. `check_linux.sh` e `check_release.sh` verificano Linux, build, installazione wheel, demo e dipendenze. `requirements-linux-tested.txt` registra versioni provate; non è un lock con hash.
+Usare un filesystem Linux con permessi POSIX. Gli archivi in
+`test/artifacts/.verification-live/` sono collaudi separati dai dati di produzione.
 
-Moduli: domain, storage, network, credentials, env_config, moodle, exporter, services, state, gui, cli, demo. Stato dei requisiti e del collaudo: [registro 0.1.0](../plan/13_VERSIONE_0_1_0.md).
+I test automatici bloccano la rete e isolano configurazione e database. I controlli
+FAD reali sono comandi separati e deliberati; leggono `app/.env` senza stampare le
+credenziali. Stato del rilascio: [registro 0.3.0](../plan/27_VERSIONE_0_3_0.md).

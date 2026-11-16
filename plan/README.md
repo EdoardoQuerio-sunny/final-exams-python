@@ -1,5 +1,8 @@
 # Piano di realizzazione - FAD Downloader
 
+Test e prove sono ora raccolti in [test/](../test/README.md): i riferimenti ai vecchi
+percorsi app/tests e app/.verification-* nei verbali conservano lo storico.
+
 Ultimo esito: [versione 0.3.0 ed estensioni](27_VERSIONE_0_3_0.md).
 
 **Per riprendere il lavoro leggere prima [00_CONTESTO_ATTUALE.md](00_CONTESTO_ATTUALE.md).**

@@ -1,6 +1,15 @@
 import socket
+from pathlib import Path
+import uuid
 
 import pytest
+
+
+def pytest_configure(config):
+    if config.option.basetemp is None:
+        artifacts = Path(__file__).resolve().parents[1] / "artifacts"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        config.option.basetemp = str(artifacts / ("pytest-" + uuid.uuid4().hex[:12]))
 
 
 @pytest.fixture(autouse=True)

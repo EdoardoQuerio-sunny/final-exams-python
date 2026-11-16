@@ -14,7 +14,7 @@ def capture():
     x, y = window.winfo_rootx(), window.winfo_rooty()
     try:
         ImageGrab.grab(bbox=(x, y, x + window.winfo_width(), y + window.winfo_height())).save(
-            Path(__file__).with_name("gui-preview.png")
+            Path(__file__).resolve().parents[1] / "previews/gui-preview.png"
         )
     except OSError:
         print(

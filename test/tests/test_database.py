@@ -17,7 +17,7 @@ def test_default_database_stays_in_project_when_working_directory_changes(tmp_pa
     monkeypatch.chdir(tmp_path)
     project = Path(database.__file__).resolve().parents[3]
     assert database.default_database_path() == project / "data/archive.sqlite3"
-    assert database.default_database_path(demo=True) == project / "data/demo.sqlite3"
+    assert database.default_database_path(demo=True) == project / "test/artifacts/data/demo.sqlite3"
 
 
 def test_installed_database_uses_launch_directory(tmp_path, monkeypatch):

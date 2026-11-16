@@ -20,10 +20,6 @@ fad-launch = "fad_downloader.updates:launch"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = ["gui: richiede un display Tk", "live: richiede accesso Moodle reale"]
-
 [tool.ruff]
 line-length = 100
 target-version = "py311"

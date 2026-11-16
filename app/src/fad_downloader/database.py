@@ -68,7 +68,7 @@ def default_database_path(demo=False):
     else:
         application = Path(__file__).resolve().parents[2]
         project = application.parent if (application / "pyproject.toml").is_file() else Path.cwd()
-        directory = project / "data"
+        directory = project / ("test/artifacts/data" if demo else "data")
     return directory / ("demo.sqlite3" if demo else "archive.sqlite3")
 
 

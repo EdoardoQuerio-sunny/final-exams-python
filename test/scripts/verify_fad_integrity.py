@@ -115,8 +115,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exports-only", action="store_true", help="Use saved catalog and recheck HTML exports only")
     args = parser.parse_args()
-    app = Path(__file__).resolve().parent
-    candidates = [catalog.parents[2] for catalog in (app / ".verification-live").glob("*/workspace/.fad/catalog.json")]
+    app = Path(__file__).resolve().parents[2] / "app"
+    candidates = [catalog.parents[2] for catalog in (Path(__file__).resolve().parents[1] / "artifacts/.verification-live").glob("*/workspace/.fad/catalog.json")]
     if not candidates:
         parser.error("Serve un precedente collaudo locale con catalogo e manifest.")
     run = max(candidates, key=lambda p: p.name)

@@ -1,5 +1,16 @@
 # Contesto corrente - 16 novembre 2026
 
+## Ultima modifica: materiale di test raccolto in test/
+
+Suite in `test/tests/`, script in `test/scripts/`, log/cache/pacchetti e dati privati
+di collaudo in `test/artifacts/`, esempi in `test/examples/`, anteprime in `test/previews/`.
+Guida: [test/README.md](../test/README.md). La configurazione pytest è nella root.
+Le vecchie directory app/.verification-* e app/.test-tmp-* sono state spostate;
+i loro contenuti storici sono preservati senza riscriverne i riferimenti interni.
+Il database demo è ora `test/artifacts/data/demo.sqlite3`; quello reale resta in `data/`.
+L'ambiente di avvio Windows rimane in app/.venv-verifica per preservare l'avvio dall'IDE.
+Ultimo collaudo: Linux/Xvfb 187 passati; Windows 182 passati e 5 skip, build/smoke riusciti.
+
 ## Ultima modifica: database nella directory del progetto
 
 Il percorso predefinito è ora `data/archive.sqlite3` nella root di questo progetto;

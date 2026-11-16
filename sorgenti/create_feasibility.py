@@ -54,8 +54,8 @@ exec(compile(source.read_text(encoding='utf-8-sig'), str(source), 'exec'))
 SimpleDocTemplate(str(OUT), pagesize=A4, rightMargin=48, leftMargin=48, topMargin=43,
                   bottomMargin=60, title='FAD Downloader - Analisi di fattibilità',
                   author='Edoardo Querio Gianetto').build(story, onFirstPage=footer, onLaterPages=footer)
-preview = ROOT / 'anteprime'
-preview.mkdir(exist_ok=True)
+preview = ROOT / 'test/previews/proposal'
+preview.mkdir(parents=True, exist_ok=True)
 with pymupdf.open(OUT) as doc:
     for index, page in enumerate(doc,1):
         page.get_pixmap(matrix=pymupdf.Matrix(1.25,1.25)).save(preview / f'fattibilita-{index}.png')

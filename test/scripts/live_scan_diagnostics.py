@@ -19,8 +19,8 @@ import fad_downloader.network as network
 
 
 def main():
-    app = Path(__file__).resolve().parent
-    run = max((app / ".verification-live").iterdir(), key=lambda p: p.name)
+    app = Path(__file__).resolve().parents[2] / "app"
+    run = max((Path(__file__).resolve().parents[1] / "artifacts/.verification-live").iterdir(), key=lambda p: p.name)
     saved, _ = load_catalog(run / "workspace")
     suffixes = (": nessun allegato riconosciuto.", ": URL o azione non consentita dalla policy FAD.")
     targets = {w[:-len(suffix)] for w in saved.warnings for suffix in suffixes if w.endswith(suffix)}

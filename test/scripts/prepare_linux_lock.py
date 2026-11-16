@@ -15,7 +15,7 @@ def normalize(name):
 
 
 def main():
-    artifacts = Path(__file__).resolve().parent / ".verification-artifacts"
+    artifacts = Path(__file__).resolve().parents[1] / "artifacts/.verification-artifacts"
     frozen = artifacts / "production-linux-packages.txt"
     lines = [line for line in frozen.read_text().splitlines() if line and not line.lower().startswith("fad-downloader")]
     expected = {}

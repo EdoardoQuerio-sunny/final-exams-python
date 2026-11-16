@@ -1,1 +1,5 @@
 data/
+/test/artifacts/
+/test/.venv*/
+__pycache__/
+*.pyc

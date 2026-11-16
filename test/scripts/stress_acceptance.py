@@ -49,7 +49,8 @@ def main():
         assert len(measure("selection_ms", app.selected)) == 1000
         assert app.messages.maxsize == 200
         measurements["ui_commands_within_200ms"] = all(measurements[k] <= 200 for k in ("populate_ms", "search_ms", "selection_ms"))
-        destination = Path(__file__).resolve().parent / ".verification-artifacts/production-stress.json"
+        destination = Path(__file__).resolve().parents[1] / "artifacts/.verification-artifacts/production-stress.json"
+        destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(json.dumps(measurements, indent=2), encoding="utf-8")
         print(json.dumps(measurements), flush=True)
     finally:

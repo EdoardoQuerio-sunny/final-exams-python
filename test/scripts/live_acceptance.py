@@ -18,8 +18,8 @@ from fad_downloader.state import save_catalog
 
 
 def main():
-    app = Path(__file__).resolve().parent
-    run = app / ".verification-live" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + secrets.token_hex(3))
+    app = Path(__file__).resolve().parents[2] / "app"
+    run = Path(__file__).resolve().parents[1] / "artifacts/.verification-live" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + secrets.token_hex(3))
     run.mkdir(parents=True, mode=0o700)
     configure(enabled=False)
     moodle = Moodle(HttpClient())

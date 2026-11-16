@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Suite, script di collaudo, temporanei, demo e anteprime riuniti nella cartella test
+  della root. Aggiornati runner, configurazione pytest e percorsi degli output.
+
 - Database reale e demo spostati nella cartella data del progetto; percorso esplicito
   --database ancora supportato e directory personalizzabile con FAD_DATABASE_DIR.
 

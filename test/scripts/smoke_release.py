@@ -1,4 +1,4 @@
-"""Prova offline del pacchetto installato, con dati soltanto sotto app/.verification-smoke."""
+"""Prova offline del pacchetto installato, con dati soltanto sotto test/artifacts/.verification-smoke."""
 
 import json
 import os
@@ -9,8 +9,8 @@ import tempfile
 
 
 def main():
-    root = Path(__file__).resolve().parent / ".verification-smoke"
-    root.mkdir(exist_ok=True)
+    root = Path(__file__).resolve().parents[1] / "artifacts/.verification-smoke"
+    root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as temporary:
         work = Path(temporary)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
