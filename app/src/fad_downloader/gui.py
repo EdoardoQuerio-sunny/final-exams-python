@@ -201,7 +201,7 @@ class App:
 
         users = ttk.LabelFrame(
             section("Utenti database SQLite"),
-            text="Utenti database SQLite (nessun amministratore)", padding=10
+            text="Utenti database SQLite", padding=10
         )
         users.pack(fill="both", expand=True, padx=20, pady=20)
         ttk.Label(users, textvariable=self.db_label, style="Badge.TLabel").pack(anchor="w", pady=(8, 16))
