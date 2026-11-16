@@ -16,11 +16,13 @@ servizi simulati: nessuna consegna reale è stata inviata durante lo sviluppo.
 ## Avvio nel repository su Windows
 
 ```powershell
-& "C:/Users/edoardo.querio/Desktop/Materie/.venv/Scripts/python.exe" -m fad_downloader --demo
+& "./app/.venv-verifica/Scripts/python.exe" -m fad_downloader --demo
 ```
 
 Rimuovere `--demo` per accedere alla FAD. `preview_gui.py` cattura una schermata e chiude automaticamente la finestra: non è il launcher.
-Per avviare dall'IDE aprire `run.py` e selezionare l'interprete `.venv` del repository.
+Il comando parte dalla cartella principale del progetto. Per avviare dall'IDE aprire
+`app/run.py` e selezionare `app/.venv-verifica/Scripts/python.exe`, con le dipendenze
+0.3.0 installate. Gli ambienti precedenti esterni al progetto non sono stati aggiornati.
 
 ## Utenti DB, archivio BLOB e report PDF
 
@@ -219,7 +221,7 @@ I log su file sono attivi per default a livello `INFO`. Il terminale mostra il p
 la GUI offre «Apri log». Per una diagnosi dettagliata avviare:
 
 ```powershell
-& "C:/Users/edoardo.querio/Desktop/Materie/.venv/Scripts/python.exe" -m fad_downloader --log-level DEBUG
+& "./app/.venv-verifica/Scripts/python.exe" -m fad_downloader --log-level DEBUG
 ```
 
 Oppure, su Linux: `fad-downloader --log-level DEBUG`.

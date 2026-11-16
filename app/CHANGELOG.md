@@ -2,6 +2,8 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Minimo Python 3.11.5; certifi, Pillow e SoupSieve aggiornati dopo audit runtime.
+
 - Download paralleli con sessioni HTTP isolate, budget e intervallo condivisi.
 - Ripresa HTTP Range con ETag forte, verifica del parziale e pubblicazione atomica.
 - Versioni locali deduplicate per hash, senza scadenza automatica, con ripristino offline.

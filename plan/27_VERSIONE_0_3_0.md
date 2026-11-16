@@ -36,6 +36,7 @@ delle nuove integrazioni restano distinti dall'implementazione e dai test automa
 | pip check candidati autonomi Windows/Linux | Superati |
 | Build wheel/sdist | Superata; guida inclusa nello sdist, nessun `.env` reale o DB nei pacchetti |
 | Audit online delle 23 dipendenze runtime Linux corrette | Nessuna vulnerabilità nota rilevata |
+| Installazione Linux completamente offline da lock con SHA256, pip check e smoke | Superata |
 
 Gli skip Windows sono quattro test GUI per display assente e uno specifico Linux.
 Gli stessi test sono inclusi nella suite Linux passata con Xvfb.
@@ -65,6 +66,8 @@ In `app/.verification-artifacts/`, ignorata da Git:
 
 Pipeline Windows finale: `app/.verification-windows-030-release.log`.
 Le evidenze private FAD precedenti rimangono separate e non sono state incorporate.
+La guida Windows usa l'ambiente locale `app/.venv-verifica`, aggiornato per la 0.3.0;
+gli interpreti precedenti esterni al progetto sono stati preservati.
 
 ## Prerequisiti e limiti residui
 
