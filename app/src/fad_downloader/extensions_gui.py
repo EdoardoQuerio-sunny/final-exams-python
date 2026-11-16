@@ -1,6 +1,5 @@
 """Pannello estensioni: GUI per trasferimenti, SSO, versioni e rilascio."""
 
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tkinter as tk
@@ -143,35 +142,6 @@ def show(app):
             display({"session_imported": True})
         app.start(work, connected)
     button(moodle, "Importa sessione browser", import_browser)
-    schedules = tab("Pianificazione")
-    label(schedules, "Scadenza ISO con fuso. Il runner GUI funziona finché l'app resta aperta; "
-          "per un processo dedicato usa schedule-run --watch. Richiede accesso FAD e DB.")
-    due = tk.StringVar(value=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    interval = tk.StringVar(value="0")
-    ttk.Entry(schedules, textvariable=due, width=45).pack(anchor="w")
-    label(schedules, "Ripetizione in secondi (0 = una volta)")
-    ttk.Entry(schedules, textvariable=interval, width=15).pack(anchor="w")
-
-    def scheduler():
-        from .scheduler import Scheduler
-
-        return Scheduler(Path(app.workspace.get()))
-
-    button(schedules, "Aggiungi download di tutti i corsi", lambda: display(scheduler().add(
-        due.get(), interval=int(interval.get()), workers=options()["workers"], demo=app.demo)))
-    button(schedules, "Mostra job", lambda: display(scheduler().jobs()))
-
-    def cancel_job():
-        job = simpledialog.askstring("Annulla job", "ID del job:", parent=dialog)
-        if job:
-            scheduler().cancel(job)
-            display({"cancelled": job})
-    button(schedules, "Disattiva job", cancel_job)
-    button(schedules, "Esegui job scaduti", lambda: run_scheduled(app, display))
-    runner = tk.BooleanVar(value=getattr(app, "schedule_enabled", False))
-    ttk.Checkbutton(schedules, text="Esegui automaticamente i job mentre l'app è aperta", variable=runner,
-                    command=lambda: setattr(app, "schedule_enabled", runner.get())).pack(anchor="w", pady=8)
-
     updates = tab("Aggiornamenti")
     from .updates import DEFAULT_REPOSITORY, Updater
 
@@ -194,40 +164,3 @@ def show(app):
             return
         dialog.destroy()
     dialog.protocol("WM_DELETE_WINDOW", close)
-
-
-def run_scheduled(app, finish=None):
-    from .demo import catalog
-    from .scheduler import Scheduler
-    from .services import Downloader, plan
-
-    workspace, naming, mapping = Path(app.workspace.get()), app.naming(), dict(app.mapping)
-    scheduler = Scheduler(workspace)
-    client, account, archive, session = app.client, app.account, app.archive, app.db_session
-    demo, moodle = app.demo, app.moodle
-    transfer_options = options()
-
-    def execute(job):
-        if not client or not account or not session or job["demo"] != demo:
-            return 4
-        found = catalog() if demo else moodle.scan(app.emit, app.emit)
-        resources = [r for r in found.resources if not job["courses"] or r.course_id in job["courses"]]
-        tasks = plan(resources, workspace, account, naming, mapping)
-        settings = dict(transfer_options, workers=job["workers"])
-        result = Downloader(client, account, archive=archive, user_session=session,
-                            **settings).run(tasks, workspace, app.emit)
-        return 3 if result["partial"] or found.warnings and not demo else 0
-
-    app.start(lambda: scheduler.run_due(execute), finish or (lambda result: app.status.set(
-        "Pianificazione: " + str(len(result)) + " job elaborati.")))
-
-
-def tick(app):
-    if app.closing:
-        return
-    if getattr(app, "schedule_enabled", False) and not (app.future and not app.future.done()):
-        try:
-            run_scheduled(app)
-        except (FadError, OSError):
-            app.status.set("Pianificazione non disponibile: controlla workspace e accessi.")
-    app.window.after(10000, lambda: tick(app))

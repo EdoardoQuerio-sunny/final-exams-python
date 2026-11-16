@@ -1,5 +1,12 @@
 # Contesto corrente - 16 novembre 2026
 
+## Ultima modifica: rimozione pianificazione
+
+Rimossi scheda Pianificazione, comandi CLI `schedule-*`, timer del runner GUI e modulo
+scheduler, su richiesta dell'utente. Nessun job viene più avviato dall'applicazione.
+Gli eventuali file di coda già presenti nei workspace sono preservati e non utilizzati.
+I riferimenti alla pianificazione nei verbali precedenti descrivono lo storico.
+
 ## Ultima modifica richiesta: rimozione inserimento API Moodle
 
 Rimosso l'inserimento manuale del token API Moodle dalla GUI e dalla CLI, con i

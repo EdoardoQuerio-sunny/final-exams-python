@@ -47,33 +47,6 @@ i percorsi relativi degli asset. Non sovrascrive materiali modificati dall'utent
 non cambia il manifest corrente. Come ogni materiale locale, lo storico è accessibile
 all'account del sistema operativo che possiede i file; non è un archivio cifrato.
 
-## Pianificazione
-
-```bash
-fad-downloader schedule-add --workspace ./raccolta --at 2026-11-20T18:00:00+01:00 --interval 86400
-fad-downloader schedule-list --workspace ./raccolta
-fad-downloader --db-user NOME_UTENTE schedule-run --workspace ./raccolta --watch
-fad-downloader schedule-cancel --workspace ./raccolta --job-id ID_JOB
-```
-
-Le date devono includere un fuso; la persistenza è UTC. Intervallo 0 = una volta.
-I job non contengono password, cookie, token o comandi shell. Il runner dedicato
-avvia una CLI download in un processo figlio senza shell. La password DB per questo
-runner si fornisce nell'ambiente `FAD_DB_PASSWORD`; il login FAD continua a leggere
-il `.env`. `--database`, `--db-user` e `--env-file` precedono `schedule-run`.
-Non inserire password nella riga di comando. Un login mancante produce stato `blocked`.
-
-Nella GUI usare **Pianificazione → Esegui automaticamente i job mentre l'app è aperta**.
-Vengono usate le sessioni FAD e DB correnti. L'opzione va riabilitata dopo un riavvio;
-la coda dei job persiste. Un job non tiene accesi il computer o l'applicazione.
-Per esecuzione dopo logout serve mantenere attivo il runner mediante il gestore di
-servizi del sistema scelto; questa versione non installa servizi globali.
-
-Un lock impedisce due runner concorrenti. I job interrotti da crash rimangono
-`running`, senza retry alla cieca: verificarne il report, disattivarli e crearne uno
-nuovo. Errori e autenticazione bloccata non generano ripetizioni automatiche.
-Un job ricorrente riuscito programma la prossima esecuzione rispetto all'ora del run.
-
 ## SSO e MFA
 
 ```bash

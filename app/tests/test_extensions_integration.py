@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 import json
 import os
 import subprocess
@@ -24,17 +23,6 @@ def test_cli_download_history_and_restore_are_offline(tmp_path, capsys):
     assert all((tmp_path / "workspace" / path).is_file() for path in restored["paths"])
 
 
-def test_scheduled_cli_demo_executes_in_child_process(tmp_path, capsys):
-    workspace = str(tmp_path / "workspace")
-    assert main(["--no-log", "schedule-add", "--workspace", workspace, "--demo",
-                 "--at", datetime.now(timezone.utc).isoformat()]) == 0
-    job = json.loads(capsys.readouterr().out)
-    assert main(["--no-log", "schedule-run", "--workspace", workspace]) == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result == [{"id": job["id"], "state": "done", "exit_code": 0}]
-    assert (tmp_path / "workspace/.fad/report.json").is_file()
-
-
 def test_cli_extensions_do_not_import_tk():
     result = subprocess.run([sys.executable, "-c",
         "from fad_downloader.cli import parser; import sys; p=parser(); "
@@ -43,8 +31,10 @@ def test_cli_extensions_do_not_import_tk():
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("command", ["api-info", "api-call", "upload"])
-def test_cli_moodle_token_commands_are_unavailable(command):
+@pytest.mark.parametrize("command", [
+    "api-info", "api-call", "upload", "schedule-add", "schedule-list", "schedule-cancel", "schedule-run",
+])
+def test_removed_cli_commands_are_unavailable(command):
     from fad_downloader.cli import parser
 
     with pytest.raises(SystemExit) as error:
@@ -71,7 +61,7 @@ def test_extensions_panel_and_demo_download(tmp_path):
                       and w.title() == "Trasferimenti, automazioni e integrazioni")
         notebook = next(w for w in dialog.winfo_children() if isinstance(w, ttk.Notebook))
         assert {notebook.tab(tab, "text") for tab in notebook.tabs()} == {
-            "Download", "Versioni", "Moodle / SSO", "Pianificazione", "Aggiornamenti"}
+            "Download", "Versioni", "Moodle / SSO", "Aggiornamenti"}
         for tab in notebook.tabs():
             notebook.select(tab)
             window.update()

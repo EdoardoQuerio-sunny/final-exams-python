@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Rimossa su richiesta dell'utente l'intera pianificazione: scheda GUI, comandi CLI,
+  runner automatico e modulo scheduler.
+
 - Successiva modifica richiesta dall'utente: rimossi inserimento token API Moodle,
   comandi API e upload e controlli GUI dipendenti. Accesso normale e browser SSO conservati.
 

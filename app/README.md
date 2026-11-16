@@ -7,7 +7,7 @@ dipendenze grafiche e HTML. Il supporto Python 3.10 documentato nei vecchi colla
 riguarda la precedente 0.2.0.
 
 La versione 0.3.0 aggiunge download paralleli, ripresa HTTP dei file, versioni locali,
-pianificazione, aggiornamenti da GitHub Releases e accesso browser SSO.
+aggiornamenti da GitHub Releases e accesso browser SSO.
 La GUI espone queste funzioni nel pulsante **Estensioni**. La [guida estensioni](EXTENSIONS.md)
 descrive prerequisiti, comandi e limiti; il [piano comparativo](../plan/26_ESTENSIONI_IMPLEMENTAZIONE.md)
 documenta le alternative scelte. Le nuove operazioni di scrittura sono provate con

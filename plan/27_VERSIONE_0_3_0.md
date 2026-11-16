@@ -3,6 +3,7 @@
 > Modifica successiva dell'utente: rimosso l'inserimento token API da GUI e CLI,
 > con i controlli dipendenti di upload e adapter. Le descrizioni di tali funzioni
 > in questo verbale conservano lo storico della prima implementazione.
+> Rimossa successivamente anche l'intera pianificazione (GUI, CLI e runner).
 
 ## Esito
 

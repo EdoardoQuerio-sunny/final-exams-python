@@ -45,7 +45,6 @@ class App:
         self.moodle = None
         self.account = None
         self.sso_session = False
-        self.schedule_enabled = False
         self.catalog = Catalog()
         self.mapping = {}
         self.changes = {}
@@ -126,9 +125,6 @@ class App:
         self.tree.bind("<<TreeviewSelect>>", on_plan_change)
         window.protocol("WM_DELETE_WINDOW", self.close)
         window.after(100, self.poll)
-        from .extensions_gui import tick
-
-        window.after(10000, lambda: tick(self))
         if demo:
             self.client, self.account = DemoHttp(self.cancel), DEMO_ACCOUNT
             self.scanned(demo_catalog())
