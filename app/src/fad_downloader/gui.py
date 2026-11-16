@@ -66,6 +66,8 @@ class App:
         window.minsize(1050, 740)
         apply_theme(window)
         self.username, self.password = tk.StringVar(), tk.StringVar()
+        self.login_status = tk.StringVar(value="Inserisci le credenziali e premi Accedi.")
+        self.login_pending = False
         if not demo:
             from .env_config import read_credentials
 
@@ -231,6 +233,8 @@ class App:
         session_actions.pack(fill="x", pady=(8, 0))
         self.button(session_actions, "Esci account", self.logout)
         self.button(session_actions, "Dimentica password", self.forget)
+        ttk.Label(login, textvariable=self.login_status, wraplength=420,
+                  justify="left").pack(anchor="w", pady=(12, 0))
         paths = ttk.LabelFrame(
             section("Cartelle e nomenclatura"), text="Cartelle e nomenclatura", padding=10
         )
@@ -375,6 +379,9 @@ class App:
                 if not self.closing:
                     finish(value)
             except FadError as exc:
+                if self.login_pending:
+                    self.login_pending = False
+                    self.login_status.set("Accesso non riuscito: " + str(exc))
                 failure("gui.operation_failed", exc)
                 self.status.set(str(exc))
                 self.append(f"{exc.code}: {exc}")
@@ -383,6 +390,9 @@ class App:
                         "Il piano è conservato: accedi allo stesso account e premi Recupera piano."
                     )
             except Exception as exc:
+                if self.login_pending:
+                    self.login_pending = False
+                    self.login_status.set("Accesso non completato. Riprova o controlla la connessione.")
                 failure("gui.unexpected_error", exc)
                 self.status.set(
                     "Operazione non completata. Controllare configurazione, spazio e compatibilità Moodle."
@@ -402,6 +412,8 @@ class App:
         self.window.after(100, self.poll)
 
     def login(self):
+        if self.future:
+            return
         if self.demo:
             self.status.set(
                 "Modalità demo offline: avvia senza --demo per accedere alla FAD reale."
@@ -417,6 +429,7 @@ class App:
             env_username, env_password = read_credentials(self.env_file)
         except FadError as exc:
             self.status.set(str(exc))
+            self.login_status.set(str(exc))
             return
         username = username or env_username
         if not password and username == env_username:
@@ -424,6 +437,7 @@ class App:
         env_password = None
         if not username:
             self.status.set("Inserisci lo username.")
+            self.login_status.set("Inserisci lo username.")
             return
         self.invalidate()
         self.catalog = Catalog()
@@ -450,13 +464,20 @@ class App:
             finally:
                 password = None
 
+        self.login_pending = True
         self.start(work, self.logged_in)
+        self.login_status.set("Accesso in corso…")
+        self.status.set("Accesso FAD in corso…")
 
     def logged_in(self, value):
+        self.login_pending = False
+        self.login_status.set("Accesso riuscito.")
         account, self.login_username = value
         self.sso_session = self.login_username == "SSO"
         self.account, self.demo = account, False
+        self.append("Accesso FAD riuscito.")
         self.status.set("Accesso riuscito. Scansione iniziale in corso.")
+        self.section_popups["Accesso FAD"].withdraw()
         self.window.after_idle(self.scan)
 
     def logout(self):

@@ -39,14 +39,23 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
         assert app.password.get() == "previous-secret"
         app.username.set("new")
         app.password.set("new-secret")
+        popup = app.section_popups["Accesso FAD"]
+        popup.deiconify()
         app.login()
+        assert app.login_status.get() == "Accesso in corso…"
         drain()
+        assert app.login_status.get() == "Accesso riuscito."
+        assert popup.state() == "withdrawn"
+        assert "Accesso FAD riuscito." in app.log.get("1.0", "end")
         assert read_credentials(path) == ("new", "new-secret")
         moodle.login.assert_called_with("new", "new-secret")
         moodle.login.side_effect = FadError("AUTH_REQUIRED", "rifiutato")
         app.password.set("wrong-secret")
+        popup.deiconify()
         app.login()
         drain()
+        assert "Accesso non riuscito" in app.login_status.get()
+        assert popup.state() != "withdrawn"
         assert read_credentials(path) == ("new", "new-secret")
         app.reload_credentials()
         assert app.password.get() == "new-secret"

@@ -2,6 +2,9 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Login FAD: stato nel pannello e nei messaggi; chiusura automatica dopo successo,
+  pannello disponibile per correggere le credenziali dopo un errore.
+
 - Minimo Python 3.11.5; certifi, Pillow e SoupSieve aggiornati dopo audit runtime.
 
 - Download paralleli con sessioni HTTP isolate, budget e intervallo condivisi.
