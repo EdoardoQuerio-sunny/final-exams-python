@@ -134,3 +134,17 @@ def test_version_object_corruption_cannot_restore(tmp_path):
     SafeRoot(tmp_path).write(entry["record"]["object"], [b"corrotto"])
     with pytest.raises(FadError, match="corrotto"):
         restore_version(tmp_path, DEMO_ACCOUNT, tasks[0].resource.id, 1)
+
+
+def test_parallel_http_sessions_share_only_throttle_and_cancel():
+    from fad_downloader.network import HttpClient
+
+    parent = HttpClient()
+    parent.session.cookies.set("MoodleSession", "synthetic", domain="fad.its-ictpiemonte.it")
+    child = parent.clone()
+    assert child.session is not parent.session
+    assert child.cancel is parent.cancel
+    assert child._throttle is parent._throttle
+    child.close()
+    assert parent.session.cookies.get("MoodleSession") == "synthetic"
+    parent.close()

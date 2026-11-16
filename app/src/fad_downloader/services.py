@@ -129,7 +129,7 @@ class Downloader:
         if not hasattr(self.http, "clone"):
             raise FadError("CONFIG", "Il trasporto non supporta sessioni isolate.")
         paths = [task.relative for task in tasks]
-        if len(set(paths)) != len(paths) or any(
+        if len({t.resource.id for t in tasks}) != len(tasks) or len(set(paths)) != len(paths) or any(
             a.startswith(b + "/") for a in paths for b in paths if a != b
         ):
             raise FadError("CONFIG", "Destinazioni sovrapposte nel piano parallelo.")
@@ -252,6 +252,7 @@ class Downloader:
             return name
 
         content = export_bundle(self.http, task.resource, write_asset)
+        self.consume(len(content))
         relative = generation + "/index.html"
         size, digest = root.write(relative, [content], expected=None)
         return {
@@ -302,6 +303,14 @@ class Downloader:
             root.write_json(".fad/manifest.json", manifest)
             auth_failed = False
             reauthenticated = False
+            if self.keep_versions:
+                from .versions import retain
+
+                for task in tasks:
+                    old = manifest["records"].get(task.resource.id)
+                    if old and all(root.fingerprint(item["path"]) == (item["size"], item["sha256"])
+                                   for item in [old, *old.get("assets", [])]):
+                        retain(root, task.resource.id, old)
             parallel = self._parallel(tasks, root, dict(manifest["records"])) if self.workers > 1 else None
             for task in tasks:
                 prepared = next(parallel) if parallel else None
@@ -311,7 +320,7 @@ class Downloader:
                 emit("Download: " + r.name)
                 try:
                     check_cancel(self.http.cancel)
-                    if auth_failed:
+                    if auth_failed and prepared is None:
                         raise FadError("AUTH_REQUIRED", "Da ritentare dopo un nuovo login.")
                     if r.kind not in SUPPORTED:
                         raise FadError("UNSUPPORTED", "Tipo attività non supportato nella 0.0.1.")

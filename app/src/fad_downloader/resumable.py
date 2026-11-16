@@ -16,8 +16,10 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
     key = identifier(downloader.account.key + stable_url(url) + relative)
     partial, metadata = f".fad/partials/{key}.bin", f".fad/partials/{key}.json"
     saved = root.json(metadata, {})
+    if not isinstance(saved, dict):
+        raise FadError("STATE", "Metadati del trasferimento parziale non validi.")
     fingerprint = root.fingerprint(partial)
-    resumable = (fingerprint and saved.get("etag") and
+    resumable = (fingerprint and isinstance(saved.get("etag"), str) and
                  re.fullmatch(r'"[^"\r\n]+"', saved["etag"]) and
                  list(fingerprint) == saved.get("fingerprint"))
     offset = fingerprint[0] if resumable else 0
@@ -29,7 +31,14 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
             headers["If-None-Match"] = old["etag"]
         elif old.get("modified"):
             headers["If-Modified-Since"] = old["modified"]
-    with downloader.http.request(url, headers=headers) as response:
+    try:
+        response = downloader.http.request(url, headers=headers)
+    except FadError as exc:
+        if offset and exc.code == "RANGE_NOT_SATISFIABLE":
+            root.write_json(metadata, {})
+            return transfer(downloader, root, url, relative, old, expected_size)
+        raise
+    with response:
         if response.status_code == 304:
             if before is None or root.fingerprint(relative) != before:
                 raise FadError("CONFLICT", "HTTP 304 senza copia locale verificata.")
@@ -72,6 +81,9 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
                 digest = hashlib.sha256()
                 for chunk in iter(lambda: stream.read(256 * 1024), b""):
                     digest.update(chunk)
+                if offset and (os.fstat(stream.fileno()).st_size != offset or
+                               digest.hexdigest() != saved["fingerprint"][1]):
+                    raise FadError("CONFLICT", "Parziale modificato durante la ripresa.")
                 stream.seek(offset)
                 size = offset
                 try:
@@ -99,6 +111,10 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
                                           expected=before)
         # Stato parziale invalidato dopo il commit; il file può essere riutilizzato come cache.
         root.write_json(metadata, {})
+        try:
+            root.remove(partial)
+        except OSError:
+            pass  # Il file completo è già pubblicato; resta solo cache non riutilizzabile.
         return {"path": relative, "size": size, "sha256": actual,
                 "etag": etag or None, "modified": response.headers.get("Last-Modified")}, (
                     "invariato" if before == (size, actual) else "aggiornato" if old else "scaricato")

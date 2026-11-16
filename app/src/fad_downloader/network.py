@@ -4,7 +4,7 @@ import ipaddress
 import re
 import socket
 import time
-from threading import Event
+from threading import Event, Lock
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 import requests
@@ -180,6 +180,7 @@ class HttpClient:
             {"User-Agent": "FADDownloader/0.1.0", "Accept-Language": "it,en;q=0.5"}
         )
         self.last_request = 0.0
+        self._throttle = (Lock(), [0.0])
 
     def close(self):
         event("network.session_closed", level=logging.DEBUG)
@@ -190,6 +191,7 @@ class HttpClient:
         client = HttpClient(self.cancel, self.limits)
         client.session.headers.update(self.session.headers)
         client.session.cookies.update(self.session.cookies.copy())
+        client._throttle = self._throttle
         return client
 
     @monitored("network.request")
@@ -223,10 +225,12 @@ class HttpClient:
             )
             check_cancel(self.cancel)
             validate_url(url, method, allow_logout)
-            wait(max(0, 0.25 - (time.monotonic() - self.last_request)))
+            with self._throttle[0]:
+                wait(max(0, 0.25 - (time.monotonic() - max(self.last_request, self._throttle[1][0]))))
+                self.last_request = time.monotonic()
+                self._throttle[1][0] = self.last_request
             timeout = min(self.limits.timeout, remaining())
             try:
-                self.last_request = time.monotonic()
                 response = self.session.request(
                     method,
                     url,
@@ -294,7 +298,9 @@ class HttpClient:
                 continue
             if response.status_code >= 400:
                 code = (
-                    "AUTH_REQUIRED"
+                    "RANGE_NOT_SATISFIABLE"
+                    if response.status_code == 416
+                    else "AUTH_REQUIRED"
                     if response.status_code == 401
                     else "ACCESS_DENIED"
                     if response.status_code == 403

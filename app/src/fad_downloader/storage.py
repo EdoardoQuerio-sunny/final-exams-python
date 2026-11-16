@@ -174,6 +174,17 @@ class SafeRoot:
                 "STATE", "File JSON corrotto; conservare una copia prima del recupero."
             ) from None
 
+    def remove(self, relative: str):
+        """Rimuove un file regolare interno senza seguire link simbolici."""
+        with self.parent(relative) as (fd, name):
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            if not stat.S_ISREG(info.st_mode):
+                raise FadError("PATH", "Rimozione consentita solo per file regolari.")
+            os.unlink(name, dir_fd=fd)
+
     def write_json(self, relative: str, data):
         return self.write(relative, [json.dumps(data, ensure_ascii=False, indent=2).encode()])
 

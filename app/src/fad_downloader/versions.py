@@ -3,6 +3,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 import re
+import uuid
 
 from .domain import FadError
 from .storage import SafeRoot, load_manifest
@@ -50,11 +51,12 @@ def restore_version(workspace, account, resource_id, number):
             raise FadError("CONFIG", "Numero versione non disponibile.")
         snapshot = deepcopy(versions[number - 1]["record"])
         # Il ripristino crea una copia separata: non sovrascrive modifiche dell'utente.
-        prefix = f"Versioni_ripristinate/{resource_id}/{number}"
+        prefix = f"Versioni_ripristinate/{resource_id}/{number}_{uuid.uuid4().hex}"
         for item in [snapshot, *snapshot.get("assets", [])]:
             obj = f".fad/objects/{_key(item['sha256'])}"
             if root.fingerprint(obj) != (item["size"], item["sha256"]):
                 raise FadError("INTEGRITY", "Oggetto storico mancante o corrotto.")
+            item["object"] = obj
         paths = []
         for item in [snapshot, *snapshot.get("assets", [])]:
             target = prefix + "/" + item["path"]
