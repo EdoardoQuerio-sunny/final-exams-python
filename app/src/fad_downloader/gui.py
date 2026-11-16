@@ -495,9 +495,8 @@ class App:
         self.account, self.demo = account, False
         self.update_account_buttons()
         self.append("Accesso FAD riuscito.")
-        self.status.set("Accesso riuscito. Scansione iniziale in corso.")
+        self.status.set("Accesso riuscito. Premi «Scansiona FAD» per caricare i corsi.")
         self.section_popups["Accesso FAD"].withdraw()
-        self.window.after_idle(self.scan)
 
     def logout(self):
         if self.moodle:

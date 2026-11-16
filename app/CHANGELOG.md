@@ -2,6 +2,8 @@
 
 ## 0.3.0 — 16 novembre 2026
 
+- Dopo il login la scansione non parte automaticamente: si avvia dal pulsante «Scansiona FAD».
+
 - I pulsanti DB e Moodle mostrano l'utente connesso dopo il login e tornano alla
   dicitura iniziale al logout; anche i menu superiori riportano l'account attivo.
 

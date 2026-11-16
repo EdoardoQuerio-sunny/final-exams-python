@@ -125,7 +125,7 @@ All'avvio la GUI carica username e password dal `.env`, con password mascherata.
 
 ## Interfaccia e flusso completo
 
-1. Accedere: parte la scansione automatica dei corsi accessibili. Leggere gli avvisi.
+1. Accedere, poi premere «Scansiona FAD» per caricare i corsi accessibili. Leggere gli avvisi. Il login non avvia la scansione automaticamente.
 2. Scegliere un workspace distinto per ogni account e per la demo.
 3. Cercare e selezionare corsi, sezioni, materiali o singoli tentativi completati.
 4. Configurare nomenclatura e associazioni corso/cartella.

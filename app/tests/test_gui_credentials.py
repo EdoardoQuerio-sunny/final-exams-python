@@ -24,7 +24,7 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
     moodle = Mock()
     moodle.login.return_value = DEMO_ACCOUNT
     monkeypatch.setattr("fad_downloader.gui.Moodle", lambda _: moodle)
-    app.scan = lambda: None
+    app.scan = Mock()
 
     def drain():
         deadline = time.monotonic() + 10
@@ -49,6 +49,8 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
         assert app.section_buttons["Accesso FAD"].cget("text") == "Moodle: new"
         assert popup.state() == "withdrawn"
         assert "Accesso FAD riuscito." in app.log.get("1.0", "end")
+        app.scan.assert_not_called()
+        assert "Scansiona FAD" in app.status.get()
         assert read_credentials(path) == ("new", "new-secret")
         moodle.login.assert_called_with("new", "new-secret")
         moodle.login.side_effect = FadError("AUTH_REQUIRED", "rifiutato")
