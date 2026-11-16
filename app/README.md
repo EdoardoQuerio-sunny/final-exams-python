@@ -1,8 +1,17 @@
-# FAD Downloader 0.2.0
+# FAD Downloader 0.3.0
 
 Applicazione Python per GNU/Linux con GUI italiana e CLI condivisa. Raccoglie materiali e test già svolti della FAD in una directory consultabile offline.
 
-Il flusso completo è implementato e provato con dati sintetici. Dopo la correzione del redirect `testsession`, sono stati verificati login reale, lettura di 31 corsi e logout. Completezza della scansione delle attività ed esportazioni reali richiedono ancora un collaudo dedicato.
+La 0.3.0 richiede **Python 3.11.5 o successivo** per usare le versioni corrette delle
+dipendenze grafiche e HTML. Il supporto Python 3.10 documentato nei vecchi collaudi
+riguarda la precedente 0.2.0.
+
+La versione 0.3.0 aggiunge download paralleli, ripresa HTTP dei file, versioni locali,
+pianificazione, aggiornamenti da GitHub Releases e integrazioni API Moodle con upload.
+La GUI espone queste funzioni nel pulsante **Estensioni**. La [guida estensioni](EXTENSIONS.md)
+descrive prerequisiti, comandi e limiti; il [piano comparativo](../plan/26_ESTENSIONI_IMPLEMENTAZIONE.md)
+documenta le alternative scelte. Le nuove operazioni di scrittura sono provate con
+servizi simulati: nessuna consegna reale è stata inviata durante lo sviluppo.
 
 ## Avvio nel repository su Windows
 
@@ -241,7 +250,8 @@ in simulazione, che continua a non scrivere materiali o stato del workspace.
 
 La scansione include ora anche gli allegati introduttivi dei compiti, le consegne
 già presenti e i PDF di feedback, conservando il collegamento al compito. Queste sono
-operazioni di lettura: l'upload resta escluso. I link file con parametro `time` numerico
+operazioni di lettura. L'upload è ora disponibile separatamente tramite API Moodle,
+token e conferma esplicita nella scheda Estensioni. I link file con parametro `time` numerico
 sono riconosciuti. Dopo l'aggiornamento riavviare l'app e premere «Scansiona FAD» per
 aggiornare anche i cataloghi salvati prima della correzione.
 
@@ -261,7 +271,7 @@ CPython 3.14; contiene dipendenze bloccate con hash. A gate chiuso, dalla cartel
 (cd .verification-artifacts && sha256sum -c SHA256SUMS)
 python3 -m venv .venv-produzione-linux
 .venv-produzione-linux/bin/python -m pip install --no-index --require-hashes --find-links .verification-artifacts/wheelhouse-linux -r .verification-artifacts/requirements-production-linux.lock
-.venv-produzione-linux/bin/python -m pip install --no-index --no-deps .verification-artifacts/fad_downloader-0.2.0-py3-none-any.whl
+.venv-produzione-linux/bin/python -m pip install --no-index --no-deps .verification-artifacts/fad_downloader-0.3.0-py3-none-any.whl
 .venv-produzione-linux/bin/fad-downloader --env-file .env
 ```
 

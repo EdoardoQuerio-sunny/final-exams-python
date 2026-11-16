@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 — 16 novembre 2026
+
+- Download paralleli con sessioni HTTP isolate, budget e intervallo condivisi.
+- Ripresa HTTP Range con ETag forte, verifica del parziale e pubblicazione atomica.
+- Versioni locali deduplicate per hash, senza scadenza automatica, con ripristino offline.
+- Coda UTC persistente, runner GUI/CLI, lock e stati espliciti dopo errori/crash.
+- API Moodle ufficiali, token in memoria, capability discovery, upload file e consegna finale distinta.
+- SSO/MFA nel browser con importazione verificata della sola sessione Moodle.
+- Adapter API di lettura per plugin dichiarati esplicitamente.
+- Aggiornamenti da GitHub Releases con SHA256, ambiente candidato e rollback tramite fad-launch.
+- Pannello Estensioni nella GUI e comandi CLI documentati in EXTENSIONS.md.
+
 ## Revisione locale — 11 novembre 2026
 
 - Il budget HTTP si applica prima di ogni tentativo e durante le attese. Un `Retry-After` oltre il budget differisce la richiesta. Anche i flussi vuoti verificano annullamento e scadenza.

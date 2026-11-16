@@ -44,6 +44,9 @@ Il registro 09 assegna queste decisioni a gate precisi. Non serve deciderle tutt
 
 ## Migliorie che non diventano requisiti ora
 
+> Decisione storica del 14 ottobre, superata dalla richiesta utente del 16 novembre:
+> implementazione e confronti nel [piano 26](26_ESTENSIONI_IMPLEMENTAZIONE.md), requisiti R29–R35.
+
 Download paralleli, scheduler, auto-update applicazione, resume HTTP Range, archivio versioni illimitato, supporto universale SSO e plugin Moodle: rimandati. Aumenterebbero superficie di errore e lavoro senza essere necessari alla proposta. Il progetto resta un'app desktop con una richiesta di rete per volta.
 
 ## Riscontri su fonti primarie

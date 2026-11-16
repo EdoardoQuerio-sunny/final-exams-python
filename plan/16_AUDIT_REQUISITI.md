@@ -1,5 +1,8 @@
 # Audit dei requisiti — 26 ottobre 2026
 
+> Audit storico. L'upload prima rimandato e le altre estensioni sono stati richiesti
+> il 16 novembre e implementati nella 0.3.0; vedere il [piano 26](26_ESTENSIONI_IMPLEMENTAZIONE.md).
+
 Aggiornamento successivo: [collaudo produzione](18_COLLAUDO_PRODUZIONE.md).
 129 test passati su ciascuna versione Linux 3.10/3.12/3.14; pagine corrette e verificate
 dal vivo. Restano 16 materiali non riconosciuti. R03 è stato riallineato al contratto `.env`

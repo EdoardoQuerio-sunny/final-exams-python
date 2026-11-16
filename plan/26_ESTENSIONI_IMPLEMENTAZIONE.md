@@ -43,5 +43,17 @@ deve abilitare il servizio ufficiale e concedere le funzioni richieste all'utent
 
 ## Avanzamento
 
-Piano approvato implicitamente dalla richiesta di implementazione. Le sezioni successive
-verranno aggiornate con implementazioni, esiti e limiti realmente verificati.
+Implementazione completata nella 0.3.0, con commit locali separati per piano, motore,
+API/SSO/upload, scheduler, updater, interfacce e correzioni emerse dai controlli.
+Risultati e limiti nel [registro 27](27_VERSIONE_0_3_0.md).
+
+Il controllo dell'updater ha portato a scegliere un venv autonomo che copia solo la
+chiusura transitiva delle dipendenze runtime già installate, verificandone i vincoli:
+ereditare tutto l'ambiente di sviluppo importava conflitti estranei all'app.
+Il contesto di autenticazione dei worker è congelato all'inizio del run, per evitare
+che una riautenticazione trasferisca un account diverso ai task successivi.
+
+L'audit online ha richiesto aggiornamenti di certifi, Pillow e SoupSieve. Le versioni
+corrette impongono Python 3.11.5+: il minimo e gli script della matrice sono stati
+aggiornati esplicitamente; nessuna compatibilità 3.10 è promessa per la 0.3.0.
+Le prove automatiche Linux comprendono 182 test; Windows 177 e 5 skip espliciti.

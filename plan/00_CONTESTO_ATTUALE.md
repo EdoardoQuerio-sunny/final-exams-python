@@ -1,5 +1,24 @@
 # Contesto corrente - 16 novembre 2026
 
+## Estensioni 0.3.0 — stato corrente
+
+L'utente ha richiesto di implementare tutte le funzionalità rimandate e autorizzato
+commit locali per modifiche coerenti. Piano comparativo e scelte nel [registro 26](26_ESTENSIONI_IMPLEMENTAZIONE.md);
+risultati e gate nel [registro 27](27_VERSIONE_0_3_0.md). Guida: [EXTENSIONS.md](../app/EXTENSIONS.md).
+
+Implementati: download paralleli, ripresa HTTP con ETag forte, versioni locali,
+pianificazione UTC, updater GitHub con ambiente candidato e rollback, import sessione
+browser SSO, API Moodle con adapter dichiarativi e upload compiti con conferma.
+Le indicazioni «upload rimandato» nelle sezioni storiche seguenti sono superate.
+SSO/plugin non significa compatibilità universale: servizi abilitati e adapter specifici
+restano prerequisiti, come descritto nella guida. Nessun upload reale o push effettuato.
+
+Minimo 0.3.0: Python 3.11.5+ per le dipendenze corrette dopo audit. Suite della wheel:
+Linux/Xvfb 182 passati; Windows 177 passati, 5 skip. Audit delle 23 dipendenze runtime
+senza vulnerabilità note dopo correzione. Non riutilizzare i vecchi conteggi come attuali.
+
+## Storico: controllo di stato precedente alla richiesta delle estensioni
+
 ## Stato operativo e gate corrente
 
 Riferimento: [25_STATO_E_GATE_2026_11_16.md](25_STATO_E_GATE_2026_11_16.md).
