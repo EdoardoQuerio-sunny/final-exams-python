@@ -182,3 +182,39 @@ def test_versions_preserve_both_representations(tmp_path):
     restored = restore_version(tmp_path, DEMO_ACCOUNT, r.id, 1)
     assert (tmp_path / restored["paths"][0]).read_bytes() == b"abc"
     assert (tmp_path / tasks[0].relative).read_bytes() == b"xyz"
+
+
+def test_parallel_reauthentication_cannot_spread_another_accounts_cookies(tmp_path):
+    from fad_downloader.domain import Account, ORIGIN
+
+    class SessionHttp(DemoHttp):
+        def __init__(self, principal=b"OLD", cancel=None):
+            super().__init__(cancel)
+            self.principal = principal
+
+        def clone(self):
+            return SessionHttp(self.principal, self.cancel)
+
+        def request(self, url, **kwargs):
+            if url.endswith("first"):
+                raise FadError("AUTH_REQUIRED", "Sessione scaduta")
+            return Response(url, 200, {"Content-Length": "3"}, [self.principal])
+
+        def chunks(self, response, limit=None):
+            yield from response.data
+
+    http = SessionHttp()
+    base = catalog().resources[0]
+    resources = [replace(base, id=identifier(str(i)), size=3,
+                         url=ORIGIN + "/pluginfile.php/1/" + ("first" if i == 0 else str(i)))
+                 for i in range(5)]
+    tasks = plan(resources, tmp_path, DEMO_ACCOUNT, Naming())
+
+    def change_account():
+        http.principal = b"NEW"
+        return Account(ORIGIN, "different-account")
+
+    report = Downloader(http, DEMO_ACCOUNT, reauthenticate=change_account, workers=2).run(tasks, tmp_path)
+    assert report["partial"]
+    for task in tasks[1:]:
+        assert (tmp_path / task.relative).read_bytes() == b"OLD"

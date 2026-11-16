@@ -1,7 +1,7 @@
 """Pianificazione deterministica, download e report condivisi da GUI e CLI."""
 
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import asdict
 from datetime import datetime, timezone
 from html import escape
@@ -136,7 +136,7 @@ class Downloader:
             raise FadError("CONFIG", "Destinazioni sovrapposte nel piano parallelo.")
 
         def work(task, old):
-            client = self.http.clone()
+            client = prototype.clone()
             worker = Downloader(client, self.account, resume_files=self.resume_files)
             worker.consume = self.consume
             try:
@@ -151,7 +151,11 @@ class Downloader:
                 client.close()
 
         source = iter(tasks)
-        with ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="fad") as pool:
+        # Congela le credenziali del run: una riautenticazione del coordinatore non
+        # può trasferire cookie di un account diverso ai task ancora da avviare.
+        with closing(self.http.clone()) as prototype, ThreadPoolExecutor(
+            max_workers=self.workers, thread_name_prefix="fad"
+        ) as pool:
             pending = deque()
             for task in source:
                 pending.append(pool.submit(work, task, records.get(task.resource.id)))
