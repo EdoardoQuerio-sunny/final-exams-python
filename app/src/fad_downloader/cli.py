@@ -27,6 +27,9 @@ def parser():
     p.add_argument("--file-limit", type=int, help="Limite file in byte")
     p.add_argument("--run-limit", type=int, help="Limite totale in byte")
     sub = p.add_subparsers(dest="command")
+    from .extensions_cli import add_commands
+
+    add_commands(sub)
     for name in (
         "scan",
         "plan",
@@ -54,6 +57,7 @@ def parser():
         if name == "restore-blob":
             command.add_argument("--object-id", type=int, required=True)
         if name in {"scan", "plan", "download"}:
+            command.add_argument("--session-file", type=Path, help="Sessione Moodle JSON da browser SSO")
             command.add_argument("--demo", action="store_true")
             command.add_argument("--username")
             command.add_argument("--course-id", type=int, action="append")
@@ -63,6 +67,9 @@ def parser():
             command.add_argument("--type", choices=("all", "materials", "quizzes"), default="all")
             command.add_argument("--non-interactive", action="store_true")
         if name == "download":
+            command.add_argument("--workers", type=int, default=3)
+            command.add_argument("--resume-files", action=argparse.BooleanOptionalAction, default=True)
+            command.add_argument("--keep-versions", action=argparse.BooleanOptionalAction, default=True)
             command.add_argument("--dry-run", action="store_true")
             command.add_argument(
                 "--resume", action="store_true", help="Recupera il piano interrotto"
@@ -127,6 +134,10 @@ def _execute(args):
     cancel = Event()
     archive, db_session = None, None
     try:
+        from .extensions_cli import COMMANDS, execute
+
+        if args.command in COMMANDS:
+            return execute(args)
         from .database import Archive
 
         if args.command in {
@@ -156,13 +167,17 @@ def _execute(args):
                         else getpass("Password utente DB: "),
                     )
             else:
-                if getattr(args, "non_interactive", False):
+                import os
+
+                scheduled_password = os.environ.get("FAD_DB_PASSWORD") if getattr(args, "non_interactive", False) else None
+                if getattr(args, "non_interactive", False) and not (args.db_user and scheduled_password):
                     raise FadError(
                         "AUTH_REQUIRED",
                         "L'archivio richiede un login utente DB interattivo; usare la GUI o omettere --non-interactive.",
                     )
                 username = args.db_user or input("Utente DB: ").strip()
-                db_session = archive.login(username, getpass("Password utente DB: "))
+                db_session = archive.login(username, scheduled_password or getpass("Password utente DB: "))
+                scheduled_password = None
             if args.command == "db-history":
                 print(json.dumps(archive.history(db_session), ensure_ascii=False, indent=2))
                 return 0
@@ -265,21 +280,28 @@ def _execute(args):
 
             env_username, env_password = read_credentials(args.env_file)
             username = args.username or env_username
-            if not username and not args.non_interactive:
+            if not username and not args.non_interactive and not args.session_file:
                 username = input("Username: ").strip()
             password = env_password if username == env_username else None
-            if not password and not args.non_interactive:
+            if not password and not args.non_interactive and not args.session_file:
                 password = getpass("Password: ")
-            if not username or not password:
+            if not args.session_file and (not username or not password):
                 raise FadError(
                     "AUTH_REQUIRED",
                     "Credenziali richieste: compilare .env oppure usare il login interattivo.",
                 )
             client = HttpClient(cancel, limits)
             moodle = Moodle(client)
-            account = moodle.login(username, password)
+            if args.session_file:
+                from .sso import import_session
+
+                account = import_session(client, args.session_file)
+                moodle.account = account
+            else:
+                account = moodle.login(username, password)
             try:
-                save_credentials(username, password, args.env_file)
+                if not args.session_file:
+                    save_credentials(username, password, args.env_file)
             except (FadError, OSError):
                 print("Accesso riuscito, ma credenziali non salvate nel .env.", file=sys.stderr)
             password = None
@@ -350,7 +372,8 @@ def _execute(args):
                 new_password = None
 
         result = Downloader(
-            client, account, None if args.demo else reauthenticate, archive, db_session
+            client, account, None if args.demo or args.session_file else reauthenticate, archive, db_session,
+            workers=args.workers, resume_files=args.resume_files, keep_versions=args.keep_versions
         ).run(tasks, args.workspace)
         for warning in found.warnings:
             print(("Demo: " if args.demo else "Scansione incompleta: ") + warning, file=sys.stderr)

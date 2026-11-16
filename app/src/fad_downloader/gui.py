@@ -44,6 +44,8 @@ class App:
         self.client = None
         self.moodle = None
         self.account = None
+        self.sso_session = False
+        self.schedule_enabled = False
         self.catalog = Catalog()
         self.mapping = {}
         self.changes = {}
@@ -122,6 +124,9 @@ class App:
         self.tree.bind("<<TreeviewSelect>>", on_plan_change)
         window.protocol("WM_DELETE_WINDOW", self.close)
         window.after(100, self.poll)
+        from .extensions_gui import tick
+
+        window.after(10000, lambda: tick(self))
         if demo:
             self.client, self.account = DemoHttp(self.cancel), DEMO_ACCOUNT
             self.scanned(demo_catalog())
@@ -293,6 +298,7 @@ class App:
         controls = ttk.Frame(shell)
         controls.pack(fill="x", pady=(12, 4))
         self.button(controls, "Scarica", self.download)
+        self.button(controls, "Estensioni", self.extensions)
         ttk.Button(controls, text="Annulla", command=self.cancel_work).pack(side="left", padx=3)
         self.button(controls, "Verifica file", self.verify_files)
         ttk.Label(controls, text="Nessuna selezione? Scarica l’intera raccolta.",
@@ -448,6 +454,7 @@ class App:
 
     def logged_in(self, value):
         account, self.login_username = value
+        self.sso_session = self.login_username == "SSO"
         self.account, self.demo = account, False
         self.status.set("Accesso riuscito. Scansione iniziale in corso.")
         self.window.after_idle(self.scan)
@@ -473,6 +480,7 @@ class App:
         self.clear_session()
 
     def clear_session(self):
+        self.sso_session = False
         if self.client:
             self.client.close()
         self.account, self.moodle, self.client = None, None, None
@@ -730,14 +738,23 @@ class App:
             Path(self.workspace.get()),
         )
         naming, mapping = self.naming(), dict(self.mapping)
+        from .extensions_gui import options
+
+        transfer_options = options()
 
         def work():
-            reauthenticate = None if self.demo else self.reauthenticate
-            downloader = Downloader(client, account, reauthenticate, self.archive, self.db_session)
+            reauthenticate = None if self.demo or self.sso_session else self.reauthenticate
+            downloader = Downloader(client, account, reauthenticate, self.archive, self.db_session,
+                                    **transfer_options)
             tasks = plan(resources, workspace, account, naming, mapping)
             return downloader.run(tasks, workspace, self.emit)
 
         self.start(work, self.downloaded)
+
+    def extensions(self):
+        from .extensions_gui import show
+
+        show(self)
 
     def downloaded(self, report):
         self.last_failed = {
