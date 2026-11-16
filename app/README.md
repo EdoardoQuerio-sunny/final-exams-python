@@ -41,8 +41,7 @@ Nella nuova barra superiore:
 
 La registrazione non crea utenti sulla FAD.
 
-L'accesso DB usa una finestra unica con nome utente e password. Inserire il nome
-scelto alla registrazione, non l'ID numerico dell'archivio o le credenziali Moodle.
+L'accesso DB usa una finestra unica con nome utente e password.
 In caso di errore la finestra resta aperta e permette di correggere i dati; si chiude
 solo dopo un accesso riuscito. «Crea un account DB» apre la registrazione.
 

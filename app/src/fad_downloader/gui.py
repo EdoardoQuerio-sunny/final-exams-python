@@ -1005,8 +1005,7 @@ class App:
         body.pack(fill="both", expand=True)
         username = tk.StringVar(value=self.db_session.username if self.db_session and not register else "")
         password, confirmation = tk.StringVar(), tk.StringVar()
-        message = tk.StringVar(value="Usa il nome utente scelto alla registrazione, non l'ID dell'archivio. "
-                              "L'account DB ? distinto dall'account Moodle.")
+        message = tk.StringVar()
         ttk.Label(body, text="Nome utente DB").pack(anchor="w")
         user_entry = ttk.Entry(body, textvariable=username, width=42)
         user_entry.pack(fill="x", pady=(4, 12))
@@ -1058,8 +1057,6 @@ class App:
                 except Exception as exc:
                     failure("db.access_failed", exc)
                     error = str(exc) if isinstance(exc, FadError) else "Accesso DB non completato: riprova o controlla il database."
-                    if isinstance(exc, FadError) and exc.code == "AUTH_REQUIRED":
-                        error += " Usa il nome utente DB; se non hai un account, premi ?Crea un account DB?."
                     return None, error
 
             def finish(value):
