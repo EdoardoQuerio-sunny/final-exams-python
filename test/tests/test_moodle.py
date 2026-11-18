@@ -8,6 +8,60 @@ from fad_downloader.domain import Course, FadError, ORIGIN
 from fad_downloader.moodle import Moodle, soup_document
 
 
+@pytest.mark.parametrize('failure', [None, 'AUTH_REQUIRED', 'CANCELLED'])
+def test_parallel_scan_isolates_clients_and_preserves_order_and_warnings(failure):
+    from threading import Barrier, Lock
+    from fad_downloader.domain import Limits
+
+    barrier = Barrier(3)
+    lock = Lock()
+    active = set()
+    clients = []
+
+    class Client:
+        cancel = Event()
+        limits = Limits()
+
+        def clone(self):
+            client = Client()
+            clients.append(client)
+            client.closed = False
+            return client
+
+        def close(self):
+            self.closed = True
+
+    class Scanner(Moodle):
+        def expand(self, course, resource):
+            with lock:
+                assert self.http not in active
+                active.add(self.http)
+            barrier.wait(timeout=5)
+            self.warnings.append(resource.name)
+            with lock:
+                active.remove(self.http)
+            if failure and resource.name == '1':
+                raise FadError(failure, 'Interruzione')
+            return [resource]
+
+    moodle = Scanner(Client())
+    course = Course(1, 'Course', ORIGIN + '/course/view.php?id=1')
+    resources = [moodle.resource(course, n, str(n), 'page',
+                 ORIGIN + f'/mod/page/view.php?id={n}') for n in range(1, 7)]
+    moodle.courses = lambda: [course]
+    moodle.activities = lambda course: resources
+    if failure:
+        with pytest.raises(FadError) as error:
+            moodle.scan()
+        assert error.value.code == failure
+    else:
+        result = moodle.scan()
+        assert result.resources == resources
+        assert result.warnings == [r.name for r in resources]
+    assert len(clients) == 3
+    assert all(client.closed for client in clients)
+
+
 def test_assignment_expands_material_submission_and_feedback_without_write():
     moodle = Moodle(Mock(cancel=Event()))
     course = Course(1, "Course", ORIGIN + "/course/view.php?id=1")

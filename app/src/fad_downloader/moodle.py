@@ -2,6 +2,10 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
+from copy import copy
+from queue import Queue
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -573,8 +577,46 @@ class Moodle:
         index = parts.index("mod_folder")
         return "/".join(clean_name(p) for p in parts[index + 3 : -1] if p)
 
+    def expanded_activities(self, course, resources, workers):
+        """Expand with isolated clients, bounded work and deterministic ordering."""
+        resources = iter(resources)
+        with ExitStack() as stack:
+            clients = Queue()
+            for _ in range(workers):
+                clients.put(stack.enter_context(closing(self.http.clone())))
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=workers))
+
+            def expand(resource):
+                client = clients.get()
+                worker = copy(self)
+                worker.http = client
+                worker.warnings = []
+                try:
+                    return worker.expand(course, resource), worker.warnings, None
+                except FadError as exc:
+                    return [], worker.warnings, exc
+                finally:
+                    clients.put(client)
+
+            while True:
+                batch = []
+                for _ in range(workers):
+                    resource = next(resources, None)
+                    if resource is None:
+                        break
+                    check_cancel(self.http.cancel)
+                    batch.append((resource, pool.submit(expand, resource)))
+                if not batch:
+                    return
+                for resource, future in batch:
+                    expanded, warnings, error = future.result()
+                    self.warnings.extend(warnings)
+                    yield resource, expanded, error
+
     @monitored("scan.catalog")
-    def scan(self, emit=lambda text: None, progress=lambda catalog: None):
+    def scan(self, emit=lambda text: None, progress=lambda catalog: None, workers=3):
+        if type(workers) is not int or not 1 <= workers <= 3:
+            raise ValueError("workers deve essere compreso tra 1 e 3")
         self.warnings = []
         self.sections = {}
         self.snap_complete = set()
@@ -592,24 +634,26 @@ class Moodle:
             check_cancel(self.http.cancel)
             emit(f"Scansione corso {index}/{len(catalog.courses)}: " + course.name)
             try:
-                for resource in self.activities(course):
-                    try:
-                        expanded = self.expand(course, resource)
-                        catalog.resources.extend(
-                            replace(
-                                item,
-                                section_id=item.section_id or resource.section_id,
-                                section_index=resource.section_index,
+                with closing(self.expanded_activities(course, self.activities(course), workers)) as activities:
+                    for resource, expanded, error in activities:
+                        try:
+                            if error is not None:
+                                raise error
+                            catalog.resources.extend(
+                                replace(
+                                    item,
+                                    section_id=item.section_id or resource.section_id,
+                                    section_index=resource.section_index,
+                                )
+                                for item in expanded
                             )
-                            for item in expanded
-                        )
-                    except FadError as exc:
-                        if exc.code in {"CANCELLED", "AUTH_REQUIRED"}:
-                            raise
-                        if exc.code == "COURSE_UNAVAILABLE":
-                            event("scan.resource_skipped", reason=exc.code)
-                            continue
-                        self.warnings.append(f"{resource.name}: {exc}")
+                        except FadError as exc:
+                            if exc.code in {"CANCELLED", "AUTH_REQUIRED"}:
+                                raise
+                            if exc.code == "COURSE_UNAVAILABLE":
+                                event("scan.resource_skipped", reason=exc.code)
+                                continue
+                            self.warnings.append(f"{resource.name}: {exc}")
             except FadError as exc:
                 if exc.code in {"CANCELLED", "AUTH_REQUIRED"}:
                     raise
