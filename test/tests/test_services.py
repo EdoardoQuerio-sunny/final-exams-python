@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 import json
 from unittest.mock import Mock
@@ -10,10 +11,12 @@ from fad_downloader.services import Downloader, load_settings, plan, save_settin
 from fad_downloader.storage import SafeRoot, load_manifest
 
 
+# Prepara risorse e destinazioni della raccolta demo per la prova.
 def demo_tasks(workspace):
     return plan(catalog().resources, workspace, DEMO_ACCOUNT, Naming())
 
 
+# Verifica che il calcolo delle destinazioni non scriva nella raccolta.
 def test_plan_does_not_write(tmp_path):
     workspace = tmp_path / "not-created"
     tasks = demo_tasks(workspace)
@@ -22,6 +25,7 @@ def test_plan_does_not_write(tmp_path):
     assert len({t.relative for t in tasks}) == 3
 
 
+# Prova l'intero download demo e il successivo controllo dei file locali.
 def test_end_to_end_demo_and_independent_verify(tmp_path):
     report = Downloader(DemoHttp(), DEMO_ACCOUNT).run(demo_tasks(tmp_path), tmp_path)
     assert report["counts"] == {"scaricato": 3}
@@ -35,6 +39,7 @@ def test_end_to_end_demo_and_independent_verify(tmp_path):
     assert (tmp_path / ".fad/index.html").is_file()
 
 
+# Controlla che il download conservi i file modificati dall'utente.
 def test_user_modifications_preserved(tmp_path):
     tasks = demo_tasks(tmp_path)[:1]
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
@@ -47,6 +52,7 @@ def test_user_modifications_preserved(tmp_path):
     assert verify(tmp_path)["issues"]
 
 
+# Verifica che un file locale mancante venga scaricato di nuovo.
 def test_missing_file_redownloaded(tmp_path):
     tasks = demo_tasks(tmp_path)[:1]
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
@@ -57,6 +63,7 @@ def test_missing_file_redownloaded(tmp_path):
     assert (tmp_path / tasks[0].relative).read_bytes() == DATA
 
 
+# Controlla che un trasferimento di dimensione errata non sostituisca il file locale.
 def test_wrong_size_never_committed(tmp_path):
     resource = replace(catalog().resources[0], size=999)
     tasks = plan([resource], tmp_path, DEMO_ACCOUNT, Naming())
@@ -66,6 +73,7 @@ def test_wrong_size_never_committed(tmp_path):
     assert not load_manifest(SafeRoot(tmp_path))["records"]
 
 
+# Verifica che una pagina di login non sia salvata al posto dell'allegato.
 def test_html_login_not_downloaded(tmp_path):
     http = DemoHttp()
     http.chunks = lambda response, limit=None: iter([b"<html>login</html>"])
@@ -73,6 +81,7 @@ def test_html_login_not_downloaded(tmp_path):
     assert report["counts"] == {"fallito": 1}
 
 
+# Controlla che anche le operazioni annullate abbiano un esito nel report.
 def test_cancel_gives_result_for_every_task(tmp_path):
     http = DemoHttp()
     http.cancel.set()
@@ -80,6 +89,7 @@ def test_cancel_gives_result_for_every_task(tmp_path):
     assert report["counts"] == {"annullato": 3}
 
 
+# Verifica che un'esportazione fallita conservi la generazione precedente.
 def test_atomic_export_keeps_previous_generation(tmp_path):
     tasks = demo_tasks(tmp_path)[1:2]
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
@@ -92,6 +102,7 @@ def test_atomic_export_keeps_previous_generation(tmp_path):
     assert verify(tmp_path)["issues"] == []
 
 
+# Controlla associazioni delle cartelle e stabilità dei percorsi già registrati.
 def test_mapping_and_existing_path_stability(tmp_path):
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
     tasks = demo_tasks(tmp_path)
@@ -104,6 +115,7 @@ def test_mapping_and_existing_path_stability(tmp_path):
         save_settings(tmp_path, Account(ORIGIN, "another"), Naming(), {})
 
 
+# Verifica la protezione di un file preesistente estraneo alla raccolta.
 def test_new_unknown_file_not_overwritten(tmp_path):
     task = demo_tasks(tmp_path)[0]
     path = tmp_path / task.relative
@@ -114,12 +126,14 @@ def test_new_unknown_file_not_overwritten(tmp_path):
     assert path.read_bytes() == b"unknown"
 
 
+# Controlla che una risposta 304 sia accettata soltanto con una copia locale verificata.
 def test_304_requires_verified_copy(tmp_path):
     task = demo_tasks(tmp_path)[0]
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
     downloader.run([task], tmp_path)
     original_request = downloader.http.request
 
+    # Simula la risposta HTTP 304 per verificare il controllo della copia locale.
     def unchanged(url, **kwargs):
         response = original_request(url)
         response.status_code = 304
@@ -133,6 +147,7 @@ def test_304_requires_verified_copy(tmp_path):
     assert report["counts"] == {"fallito": 1}
 
 
+# Verifica che i report non contengano token degli indirizzi Moodle.
 def test_reports_contain_no_url_tokens(tmp_path):
     resource = replace(catalog().resources[0], url=ORIGIN + "/pluginfile.php/1/file?token=SENTINEL")
     Downloader(DemoHttp(), DEMO_ACCOUNT).run(
@@ -143,7 +158,7 @@ def test_reports_contain_no_url_tokens(tmp_path):
         json.loads(path.read_text())
 
 
-
+# Controlla che una modifica locale durante la richiesta sia rilevata anche con risposta 304.
 def test_304_detects_local_edit_during_request(tmp_path):
     task = demo_tasks(tmp_path)[0]
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
@@ -151,6 +166,7 @@ def test_304_detects_local_edit_during_request(tmp_path):
     original_request = downloader.http.request
     local = tmp_path / task.relative
 
+    # Simula la risposta HTTP 304 per verificare il controllo della copia locale.
     def unchanged(url, **kwargs):
         local.write_bytes(b"local edit")
         response = original_request(url)

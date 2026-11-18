@@ -1,12 +1,15 @@
 """Backend espliciti: nessun fallback verso file plaintext."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import sys
 
 from .domain import FadError, ORIGIN
 from .observability import monitored
 
 
+# Gestisce le password attraverso il portachiavi disponibile sul sistema.
 class CredentialStore:
+    # Prepara l'accesso al portachiavi disponibile sul sistema.
     @monitored("credentials.backend")
     def __init__(self):
         try:
@@ -25,6 +28,7 @@ class CredentialStore:
                 "Portachiavi non disponibile. È possibile accedere senza salvare la password.",
             ) from None
 
+    # Recupera la password dal portachiavi, gestendo i sistemi che non lo supportano.
     @monitored("credentials.read")
     def get(self, username):
         try:
@@ -32,6 +36,7 @@ class CredentialStore:
         except Exception:
             raise FadError("KEYRING", "Impossibile leggere il portachiavi.") from None
 
+    # Salva la password nel portachiavi e restituisce l'esito dell'operazione.
     @monitored("credentials.save")
     def save(self, username, password):
         try:
@@ -41,6 +46,7 @@ class CredentialStore:
                 "KEYRING", "Accesso riuscito, ma password non salvata nel portachiavi."
             ) from None
 
+    # Rimuove la password memorizzata per l'utente indicato.
     @monitored("credentials.delete")
     def delete(self, username):
         try:

@@ -1,5 +1,6 @@
 """Client HTTPS limitato alle operazioni Moodle di lettura."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import ipaddress
 import re
 import socket
@@ -17,6 +18,7 @@ from .domain import FadError, Limits, ORIGIN, check_cancel
 from .observability import event, failure, monitored, query_names, route_name
 import logging
 
+# Metodi AJAX di lettura ammessi prima di inviare richieste a Moodle.
 READ_METHODS = {
     "core_course_get_enrolled_courses_by_timeline_classification",
     "core_course_get_contents",
@@ -24,6 +26,7 @@ READ_METHODS = {
 }
 
 
+# Ammette solo i metodi di lettura e i parametri Snap previsti.
 def validate_ajax_payload(payload):
     if not isinstance(payload, list) or not payload:
         raise FadError("URL", "Metodo AJAX non consentito.")
@@ -61,6 +64,7 @@ def validate_ajax_payload(payload):
                 ) from None
 
 
+# Percorsi Moodle ammessi con i soli parametri previsti per ciascuno.
 ROUTES = {
     "/": set(),
     "/index.php": set(),
@@ -81,6 +85,7 @@ ROUTES = {
 }
 
 
+# Controlla origine, percorso e parametri prima di qualsiasi richiesta HTTP.
 def validate_url(url: str, method: str = "GET", allow_logout=False) -> None:
     try:
         parts = urlsplit(url)
@@ -99,9 +104,13 @@ def validate_url(url: str, method: str = "GET", allow_logout=False) -> None:
         if ".." in path.split("/") or "\\" in path or "%" in path or any(ord(c) < 32 for c in url):
             raise ValueError
         allowed = (
-            {"forcedownload", "token", "time"} if path.startswith("/pluginfile.php/") else ROUTES.get(path)
+            {"forcedownload", "token", "time"}
+            if path.startswith("/pluginfile.php/")
+            else ROUTES.get(path)
         )
-        if allowed is None or not set(parse_qs(parts.query, keep_blank_values=True)).issubset(allowed):
+        if allowed is None or not set(parse_qs(parts.query, keep_blank_values=True)).issubset(
+            allowed
+        ):
             raise ValueError
         if path == "/mod/assign/view.php":
             query = parse_qs(parts.query, keep_blank_values=True)
@@ -135,9 +144,11 @@ def validate_url(url: str, method: str = "GET", allow_logout=False) -> None:
         raise FadError("URL", "URL o azione non consentita dalla policy FAD.") from None
 
 
+# Apre la connessione HTTPS verso uno degli indirizzi pubblici verificati.
 class PublicHTTPSConnection(HTTPSConnection):
     """Connette direttamente all'IP pubblico verificato; SNI resta il nome originale."""
 
+    # Verifica gli indirizzi DNS e apre la connessione soltanto verso IP pubblici.
     def _new_conn(self):
         records = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         for _, _, _, _, address in records:
@@ -156,11 +167,14 @@ class PublicHTTPSConnection(HTTPSConnection):
         raise OSError("Connessione non disponibile")
 
 
+# Riutilizza le connessioni mantenendo il controllo degli indirizzi IP.
 class PublicHTTPSPool(HTTPSConnectionPool):
     ConnectionCls = PublicHTTPSConnection
 
 
+# Collega il pool HTTPS controllato alle sessioni requests.
 class PublicAdapter(HTTPAdapter):
+    # Configura il pool HTTPS con la connessione che controlla gli indirizzi IP.
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
         self.poolmanager.pool_classes_by_scheme = {
@@ -169,7 +183,9 @@ class PublicAdapter(HTTPAdapter):
         }
 
 
+# Gestisce le richieste HTTPS con controlli su indirizzi, tempi e dimensioni.
 class HttpClient:
+    # Prepara sessione, limiti e sincronizzazione delle richieste concorrenti.
     def __init__(self, cancel: Event | None = None, limits=None):
         self.cancel = cancel or Event()
         self.limits = limits or Limits()
@@ -180,13 +196,18 @@ class HttpClient:
             {"User-Agent": "FADDownloader/0.1.0", "Accept-Language": "it,en;q=0.5"}
         )
         self.last_request = 0.0
+
+        # Il lock e l'orario dentro la lista sono condivisi dalle copie del client.
+        # Servono a distanziare le richieste anche quando partono da thread diversi.
         self._throttle = (Lock(), [0.0])
 
+    # Chiude le connessioni e rimuove i cookie dalla sessione.
     def close(self):
         event("network.session_closed", level=logging.DEBUG)
         self.session.close()
         self.session.cookies.clear()
 
+    # Copia i cookie in una sessione separata e condivide annullamento e limite di frequenza.
     def clone(self):
         client = HttpClient(self.cancel, self.limits)
         client.session.headers.update(self.session.headers)
@@ -194,12 +215,14 @@ class HttpClient:
         client._throttle = self._throttle
         return client
 
+    # Esegue una richiesta controllando indirizzi, redirect, ritentativi e tempo disponibile.
     @monitored("network.request")
     def request(self, url, method="GET", allow_logout=False, **kwargs):
         start = time.monotonic()
         deadline = start + self.limits.request_seconds
         redirects, retries = 0, 0
 
+        # Calcola il tempo residuo della richiesta e controlla l'annullamento.
         def remaining():
             check_cancel(self.cancel)
             budget = deadline - time.monotonic()
@@ -207,9 +230,11 @@ class HttpClient:
                 raise FadError("LIMIT", "Tempo massimo della richiesta superato.")
             return budget
 
+        # Attende in modo interrompibile rispettando il tempo residuo della richiesta.
         def wait(delay):
             self.cancel.wait(min(delay, remaining()))
             remaining()
+
         if method == "POST" and urlsplit(url).path == "/lib/ajax/service.php":
             payload = kwargs.get("json", [])
             validate_ajax_payload(payload)
@@ -225,8 +250,13 @@ class HttpClient:
             )
             check_cancel(self.cancel)
             validate_url(url, method, allow_logout)
+
+            # Un thread alla volta aggiorna l'orario condiviso della richiesta.
+            # Il lock viene rilasciato prima dell'attesa della risposta di rete.
             with self._throttle[0]:
-                wait(max(0, 0.25 - (time.monotonic() - max(self.last_request, self._throttle[1][0]))))
+                wait(
+                    max(0, 0.25 - (time.monotonic() - max(self.last_request, self._throttle[1][0])))
+                )
                 self.last_request = time.monotonic()
                 self._throttle[1][0] = self.last_request
             timeout = min(self.limits.timeout, remaining())
@@ -297,24 +327,27 @@ class HttpClient:
                 wait(delay_seconds)
                 continue
             if response.status_code >= 400:
-                code = (
-                    "RANGE_NOT_SATISFIABLE"
-                    if response.status_code == 416
-                    else "AUTH_REQUIRED"
-                    if response.status_code == 401
-                    else "ACCESS_DENIED"
-                    if response.status_code == 403
-                    else "NETWORK"
-                )
+                # Traduce lo stato HTTP nel codice gestito dal resto del programma.
+                if response.status_code == 416:
+                    code = "RANGE_NOT_SATISFIABLE"
+                elif response.status_code == 401:
+                    code = "AUTH_REQUIRED"
+                elif response.status_code == 403:
+                    code = "ACCESS_DENIED"
+                else:
+                    code = "NETWORK"
                 status = response.status_code
                 response.close()
                 raise FadError(code, f"Risorsa non disponibile (HTTP {status}).")
             response.fad_started = start
             return response
 
+    # Legge la risposta a blocchi verificando annullamento e limiti del trasferimento.
     def chunks(self, response, limit=None):
         limit = self.limits.file_bytes if limit is None else limit
         size = 0
+
+        # Ricontrolla tempo e annullamento anche quando lo stream termina.
         def check_transfer():
             check_cancel(self.cancel)
             if time.monotonic() - response.fad_started >= self.limits.request_seconds:
@@ -336,6 +369,7 @@ class HttpClient:
         finally:
             event("network.stream_finished", level=logging.DEBUG, bytes=size)
 
+    # Raccoglie una risposta entro il limite previsto per le pagine Moodle.
     def document(self, url, method="GET", **kwargs):
         with self.request(url, method, **kwargs) as response:
             content = b"".join(self.chunks(response, self.limits.document_bytes))

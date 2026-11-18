@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 import json
 from unittest.mock import Mock
@@ -12,6 +13,7 @@ from fad_downloader.network import HttpClient
 from fad_downloader.state import load_catalog, save_catalog
 
 
+# Prepara una pagina Snap con sezioni visibili e contenuto caricato solo in parte.
 def initial_html(course_id="1"):
     config = json.dumps({"id": course_id, "contextid": 10, "partialrender": True})
     return f"""<script>snap.snapInit({config}, true);</script>
@@ -23,12 +25,14 @@ def initial_html(course_id="1"):
     <li class="section" id="section-0"><h2 class="sectionname">Generale</h2></li>"""
 
 
+# Verifica il caricamento unico di tutte le sezioni Snap visibili, comprese quelle vuote.
 def test_snap_loads_all_visible_sections_once_including_empty():
     moodle = Moodle(DemoHttp())
     course = Course(1, "C", ORIGIN + "/course/view.php?id=1")
     moodle.page = Mock(return_value=(BeautifulSoup(initial_html(), "html.parser"), course.url))
     calls = []
 
+    # Restituisce i frammenti Snap previsti dalla prova senza richieste di rete.
     def ajax(method, args):
         if method == "core_course_get_contents":
             return None
@@ -52,10 +56,12 @@ def test_snap_loads_all_visible_sections_once_including_empty():
     assert not moodle.warnings
 
 
+# Controlla che una sezione non caricata non nasconda quelle disponibili.
 def test_failed_section_does_not_hide_other_sections():
     moodle = Moodle(DemoHttp())
     course = Course(1, "C", ORIGIN + "/course/view.php?id=1")
 
+    # Restituisce i frammenti Snap previsti dalla prova senza richieste di rete.
     def ajax(method, args):
         number = args["args"][1]["value"]
         if number == "1":
@@ -70,6 +76,7 @@ def test_failed_section_does_not_hide_other_sections():
     assert moodle.warnings
 
 
+# Verifica che il catalogo conservi sezioni vuote e sezioni con lo stesso titolo.
 def test_catalog_keeps_empty_sections_and_equal_titles(tmp_path):
     found = catalog()
     found.sections = [Section("1", 1, "Uguale", 1), Section("2", 1, "Uguale", 2)]
@@ -79,6 +86,7 @@ def test_catalog_keeps_empty_sections_and_equal_titles(tmp_path):
     assert loaded.sections == found.sections
 
 
+# Controlla che le richieste dei frammenti siano limitate alla lettura delle sezioni Snap.
 @pytest.mark.parametrize(
     "change",
     [

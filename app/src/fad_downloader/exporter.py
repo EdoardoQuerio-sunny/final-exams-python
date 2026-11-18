@@ -1,5 +1,6 @@
 """Esportazioni passive: prima risposte statiche, poi sanitizzazione nh3."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from html import escape
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
@@ -11,6 +12,7 @@ from .domain import FadError, identifier, stable_url
 from .moodle import soup_document
 from .observability import event, monitored
 
+# Tag e attributi consentiti nella pulizia delle pagine esportate.
 TAGS = {
     "p",
     "div",
@@ -45,6 +47,7 @@ TAGS = {
 }
 
 
+# Trasforma le risposte visibili del quiz in testo consultabile offline.
 def static_answers(soup):
     for tag in list(
         soup.select('[hidden], [aria-hidden="true"], input[type="hidden"], script, style')
@@ -76,6 +79,7 @@ def static_answers(soup):
     return soup
 
 
+# Crea una pagina HTML locale con titolo e contenuto già ripuliti.
 def html_page(title, body):
     return (
         "<!doctype html><html lang='it'><head><meta charset='utf-8'>"
@@ -87,6 +91,7 @@ def html_page(title, body):
     ).encode()
 
 
+# Raccoglie pagina e allegati, verificando i collegamenti prima delle richieste.
 @monitored("export.html")
 def export_bundle(client, resource, write_asset):
     """write_asset(url, name) salva un asset nella generazione; errori impediscono il commit."""
@@ -186,16 +191,20 @@ def export_bundle(client, resource, write_asset):
                 ".resourcecontent, #region-main .generalbox .no-overflow, .activity-description .no-overflow"
             )
             if not nodes and resource.kind == "page":
-                # Some Moodle pages have no overflow wrapper. Keep the fallback
-                # confined to the page module content, never the whole main region.
+                # Alcune pagine non hanno il contenitore no-overflow. In quel caso
+                # cerca il contenuto nel riquadro specifico del modulo pagina.
                 nodes = soup.select("#page-mod-page-view #region-main .generalbox")
-            if (resource.kind == "page"
-                    and urlsplit(final).path.startswith("/pluginfile.php/") and soup.body):
+            if (
+                resource.kind == "page"
+                and urlsplit(final).path.startswith("/pluginfile.php/")
+                and soup.body
+            ):
                 nodes = [soup.body]
         if not nodes and resource.kind == "quiz_review" and question_ids:
             continue
         if not nodes:
             raise FadError("UNSUPPORTED", "Contenuto HTML non riconosciuto nel tema Moodle.")
+
         # Copia i frammenti per non alterare il DOM mentre si cercano pagine successive.
         fragment = static_answers(BeautifulSoup("\n".join(str(n) for n in nodes), "html.parser"))
         for tag in fragment.select("img, a"):

@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -9,6 +10,7 @@ from fad_downloader.domain import FadError, ORIGIN
 from fad_downloader.network import HttpClient, PublicHTTPSConnection, validate_url
 
 
+# Verifica il rifiuto degli indirizzi fuori dai percorsi e dai parametri consentiti.
 @pytest.mark.parametrize(
     "url",
     [
@@ -28,6 +30,7 @@ def test_reject_untrusted_url(url):
         validate_url(url)
 
 
+# Controlla che gli indirizzi Moodle di lettura previsti siano ammessi.
 def test_accept_read_routes():
     for url in (
         ORIGIN + "/my/",
@@ -37,6 +40,7 @@ def test_accept_read_routes():
         validate_url(url)
 
 
+# Verifica i parametri consentiti per compiti e allegati con timestamp.
 def test_assignment_read_and_timestamp_file_only():
     validate_url(ORIGIN + "/mod/assign/view.php?id=17")
     validate_url(ORIGIN + "/pluginfile.php/1/mod_label/intro/a.pdf?time=1760000000000")
@@ -52,6 +56,7 @@ def test_assignment_read_and_timestamp_file_only():
             validate_url(url, method)
 
 
+# Controlla che un redirect non ammesso sia bloccato prima della richiesta successiva.
 def test_redirect_rejected_before_following():
     client = HttpClient()
     response = Mock(status_code=307, headers={"Location": "https://evil.test/login"})
@@ -63,12 +68,14 @@ def test_redirect_rejected_before_following():
     client.close()
 
 
+# Verifica che la risoluzione DNS verso indirizzi privati impedisca la connessione.
 def test_blocks_private_dns(monkeypatch):
     monkeypatch.setattr("socket.getaddrinfo", lambda *a, **kw: [(2, 1, 6, "", ("127.0.0.1", 443))])
     with pytest.raises(OSError, match="non pubblico"):
         PublicHTTPSConnection("fad.its-ictpiemonte.it")._new_conn()
 
 
+# Controlla che un metodo AJAX di scrittura sia bloccato prima dell'invio.
 def test_ajax_write_method_not_sent():
     client = HttpClient()
     client.session.request = Mock()
@@ -82,6 +89,7 @@ def test_ajax_write_method_not_sent():
     client.close()
 
 
+# Verifica annullamento e limite di dimensione durante la lettura della risposta.
 def test_cancel_and_size_limit():
     client = HttpClient()
     client.cancel.set()
@@ -95,6 +103,7 @@ def test_cancel_and_size_limit():
     client.close()
 
 
+# Controlla che l'annullamento interrompa l'attesa prima del nuovo tentativo HTTP.
 def test_cancel_interrupts_retry_after_without_another_request():
     client = HttpClient()
     retry_started = Event()
@@ -117,6 +126,7 @@ def test_cancel_interrupts_retry_after_without_another_request():
         client.close()
 
 
+# Verifica che uno stream oltre il limite di tempo non pubblichi altri dati.
 def test_stream_request_budget_prevents_publishing_another_chunk():
     client = HttpClient()
     response = Mock(fad_started=time.monotonic() - client.limits.request_seconds - 1)
@@ -129,6 +139,7 @@ def test_stream_request_budget_prevents_publishing_another_chunk():
         client.close()
 
 
+# Controlla che il redirect previsto dal login sia seguito senza reinviare la password.
 def test_moodle_login_session_redirect_is_followed_without_password():
     client = HttpClient()
     first = Mock(status_code=303, headers={"Location": ORIGIN + "/login/index.php?testsession=12"})
@@ -144,6 +155,7 @@ def test_moodle_login_session_redirect_is_followed_without_password():
     client.close()
 
 
+# Verifica il rifiuto dei parametri non validi nel redirect della sessione di login.
 @pytest.mark.parametrize(
     "query",
     [
@@ -158,6 +170,8 @@ def test_invalid_login_session_redirect_remains_blocked(query):
     with pytest.raises(FadError):
         validate_url(ORIGIN + "/login/index.php?" + query)
 
+
+# Controlla che l'attesa del server non superi il tempo rimasto per la richiesta.
 def test_retry_after_beyond_remaining_budget_is_deferred():
     from fad_downloader.domain import Limits
 
@@ -176,10 +190,12 @@ def test_retry_after_beyond_remaining_budget_is_deferred():
         client.close()
 
 
+# Verifica l'annullamento anche quando la risposta non contiene blocchi di dati.
 def test_empty_transfer_checks_cancellation_at_end():
     client = HttpClient()
     response = Mock(fad_started=time.monotonic())
 
+    # Simula una risposta vuota dopo aver richiesto l'annullamento.
     def empty_stream(_):
         client.cancel.set()
         yield from ()

@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 
 import pytest
@@ -21,6 +22,7 @@ from fad_downloader.state import (
 from fad_downloader.storage import SafeRoot
 
 
+# Prepara una raccolta locale con catalogo e materiali demo già scaricati.
 def downloaded_collection(workspace):
     found = catalog()
     historic = replace(found.resources[0], id=identifier("historic"), name="precedente.py")
@@ -30,6 +32,7 @@ def downloaded_collection(workspace):
     return {task.resource.id for task in tasks}
 
 
+# Verifica l'elenco locale dei download storici ed esclude le risorse mai scaricate.
 def test_local_downloads_include_historic_records_and_exclude_unselected_resources(tmp_path):
     expected = downloaded_collection(tmp_path)
     saved_manifest = (tmp_path / ".fad/manifest.json").read_bytes()
@@ -40,6 +43,7 @@ def test_local_downloads_include_historic_records_and_exclude_unselected_resourc
     assert (tmp_path / ".fad/manifest.json").read_bytes() == saved_manifest
 
 
+# Controlla che i materiali scaricati siano elencati anche con catalogo assente o danneggiato.
 @pytest.mark.parametrize("catalog_state", ["missing", "corrupt"])
 def test_local_downloads_survive_missing_or_corrupt_catalog(tmp_path, catalog_state):
     expected = downloaded_collection(tmp_path)
@@ -53,6 +57,7 @@ def test_local_downloads_survive_missing_or_corrupt_catalog(tmp_path, catalog_st
     assert all(not r.url for r in loaded.resources)
 
 
+# Verifica il controllo dell'account e la segnalazione dei file locali mancanti.
 def test_local_downloads_reject_mismatched_catalog_and_mark_missing_file(tmp_path):
     downloaded_collection(tmp_path)
     root = SafeRoot(tmp_path)
@@ -68,6 +73,7 @@ def test_local_downloads_reject_mismatched_catalog_and_mark_missing_file(tmp_pat
         load_downloaded_catalog(tmp_path)
 
 
+# Controlla la scelta della raccolta recente e il salto dei file di stato danneggiati.
 def test_find_local_downloads_uses_recent_user_workspace_and_skips_corrupt_state(tmp_path):
     import os
 
@@ -87,6 +93,7 @@ def test_find_local_downloads_uses_recent_user_workspace_and_skips_corrupt_state
     assert not (tmp_path / "empty").exists()
 
 
+# Verifica il confronto tra cataloghi e l'isolamento degli account.
 def test_catalog_changes_and_account_isolation(tmp_path):
     found = catalog()
     changes = save_catalog(tmp_path, DEMO_ACCOUNT, found)
@@ -101,6 +108,7 @@ def test_catalog_changes_and_account_isolation(tmp_path):
         load_catalog(tmp_path, Account(DEMO_ACCOUNT.origin, "other"))
 
 
+# Controlla lo stato dei file non più visibili quando la scansione è incompleta.
 def test_removed_remote_preserves_materials_and_marks_unknown_if_partial(tmp_path):
     found = catalog()
     tasks = plan(found.resources, tmp_path, DEMO_ACCOUNT, Naming())
@@ -120,6 +128,7 @@ def test_removed_remote_preserves_materials_and_marks_unknown_if_partial(tmp_pat
     assert not verify(tmp_path)["issues"]
 
 
+# Verifica che il catalogo salvato escluda i parametri segreti degli indirizzi.
 def test_catalog_strips_secret_query(tmp_path):
     found = catalog()
     resource = replace(
@@ -129,6 +138,7 @@ def test_catalog_strips_secret_query(tmp_path):
     assert "SECRET" not in (tmp_path / ".fad/catalog.json").read_text()
 
 
+# Prova il recupero del piano e il rifiuto di un account diverso.
 def test_pending_recovered_and_wrong_account_rejected(tmp_path):
     tasks = plan(catalog().resources, tmp_path, DEMO_ACCOUNT, Naming())
     save_pending(tmp_path, DEMO_ACCOUNT, tasks)
@@ -137,6 +147,7 @@ def test_pending_recovered_and_wrong_account_rejected(tmp_path):
         load_pending(tmp_path, Account(DEMO_ACCOUNT.origin, "other"))
 
 
+# Controlla backup, ripristino e inventario dei file da recuperare.
 def test_backup_restore_and_inventory(tmp_path):
     save_catalog(tmp_path, DEMO_ACCOUNT, catalog())
     folder = backup_state(tmp_path)
@@ -149,6 +160,7 @@ def test_backup_restore_and_inventory(tmp_path):
         restore_state(tmp_path, "../outside")
 
 
+# Verifica il salvataggio delle preferenze e la validazione dei limiti.
 def test_global_preferences_and_limits(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("APPDATA", str(tmp_path))
@@ -160,6 +172,7 @@ def test_global_preferences_and_limits(tmp_path, monkeypatch):
         Limits(timeout=1000)
 
 
+# Controlla sottocartelle e segnaposto aggiuntivi nei percorsi di destinazione.
 def test_subfolder_and_extended_naming(tmp_path):
     resource = replace(
         catalog().resources[0],
@@ -175,6 +188,7 @@ def test_subfolder_and_extended_naming(tmp_path):
         plan([replace(resource, subfolder="../escape")], tmp_path, DEMO_ACCOUNT, Naming())
 
 
+# Verifica che una destinazione alternativa conservi il file modificato.
 def test_alternative_copy_preserves_modified_file(tmp_path):
     tasks = plan(catalog().resources[:1], tmp_path, DEMO_ACCOUNT, Naming())
     downloader = Downloader(DemoHttp(), DEMO_ACCOUNT)
@@ -188,12 +202,16 @@ def test_alternative_copy_preserves_modified_file(tmp_path):
     assert local.read_bytes() == b"mio lavoro"
 
 
+# Controlla un solo nuovo tentativo di accesso e la corrispondenza dell'account.
 def test_one_reauthentication_and_same_account_required(tmp_path):
+    # Simula il componente necessario alla prova con dati controllati.
     class Expired(DemoHttp):
+        # Prepara i dati della risposta o del client simulato usato nella prova.
         def __init__(self):
             super().__init__()
             self.expired = True
 
+        # Simula la risposta HTTP necessaria alla verifica.
         def request(self, *args, **kwargs):
             if self.expired:
                 raise FadError("AUTH_REQUIRED", "scaduta")
@@ -202,6 +220,7 @@ def test_one_reauthentication_and_same_account_required(tmp_path):
     client = Expired()
     calls = []
 
+    # Simula il nuovo accesso e restituisce l'account previsto dalla prova.
     def login():
         calls.append(True)
         client.expired = False
@@ -220,6 +239,7 @@ def test_one_reauthentication_and_same_account_required(tmp_path):
     assert len(load_pending(other, DEMO_ACCOUNT)) == 1
 
 
+# Verifica il recupero del manifest conservando una copia dello stato danneggiato.
 def test_restore_corrupt_manifest_and_preserve_raw_evidence(tmp_path):
     save_catalog(tmp_path, DEMO_ACCOUNT, catalog())
     folder = backup_state(tmp_path)
@@ -231,6 +251,7 @@ def test_restore_corrupt_manifest_and_preserve_raw_evidence(tmp_path):
     assert any((tmp_path / path / "manifest.json").read_bytes() == b"{corrupt" for path in backups)
 
 
+# Controlla che uno schema più recente non venga sovrascritto automaticamente.
 def test_future_schema_is_not_automatically_replaced(tmp_path):
     save_catalog(tmp_path, DEMO_ACCOUNT, catalog())
     folder = backup_state(tmp_path)
@@ -241,6 +262,7 @@ def test_future_schema_is_not_automatically_replaced(tmp_path):
         restore_state(tmp_path, folder)
 
 
+# Verifica che il recupero riconosca soltanto i temporanei creati dall'applicazione.
 def test_recovery_identifies_only_application_temporaries(tmp_path):
     save_catalog(tmp_path, DEMO_ACCOUNT, catalog())
     name = ".part-" + "a" * 32
@@ -249,6 +271,7 @@ def test_recovery_identifies_only_application_temporaries(tmp_path):
     assert recovery_inventory(tmp_path)["temporary_files"] == [name]
 
 
+# Controlla i totali distinti per risorse e file scaricati.
 def test_totals_separate_resources_and_files(tmp_path):
     tasks = plan(catalog().resources, tmp_path, DEMO_ACCOUNT, Naming())
     report = Downloader(DemoHttp(), DEMO_ACCOUNT).run(tasks, tmp_path)

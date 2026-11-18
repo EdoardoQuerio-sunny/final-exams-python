@@ -1,5 +1,6 @@
 """Pianificazione deterministica, download e report condivisi da GUI e CLI."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from collections import Counter
 from contextlib import ExitStack, closing
 from dataclasses import asdict
@@ -17,9 +18,11 @@ from .observability import event, failure, monitored
 
 from .domain import SUPPORTED_RESOURCE_KINDS
 
+# Usa gli stessi tipi di risorsa supportati dal resto del programma.
 SUPPORTED = SUPPORTED_RESOURCE_KINDS
 
 
+# Calcola percorsi deterministici e conserva le destinazioni già registrate.
 @monitored("plan.build")
 def plan(resources, workspace: Path, account: Account, naming: Naming, mapping=None):
     mapping = mapping or {}
@@ -70,6 +73,7 @@ def plan(resources, workspace: Path, account: Account, naming: Naming, mapping=N
     return tasks
 
 
+# Valida le cartelle e salva le impostazioni della raccolta con il relativo manifest.
 @monitored("settings.save")
 def save_settings(workspace, account, naming, mapping):
     root = SafeRoot(workspace, create=True)
@@ -83,6 +87,7 @@ def save_settings(workspace, account, naming, mapping):
         )
 
 
+# Legge e controlla i modelli di nomi e le associazioni delle cartelle.
 @monitored("settings.load")
 def load_settings(workspace):
     if not workspace.is_dir():
@@ -103,9 +108,21 @@ def load_settings(workspace):
         raise FadError("CONFIG", "Configurazione workspace non valida.") from None
 
 
+# Coordina trasferimenti, esportazioni e registrazione dei risultati.
 class Downloader:
-    def __init__(self, http, account, reauthenticate=None, archive=None, user_session=None,
-                 *, workers=1, resume_files=False, keep_versions=False):
+    # Prepara opzioni, account e blocco di sincronizzazione per il budget condiviso.
+    def __init__(
+        self,
+        http,
+        account,
+        reauthenticate=None,
+        archive=None,
+        user_session=None,
+        *,
+        workers=1,
+        resume_files=False,
+        keep_versions=False,
+    ):
         if type(workers) is not int or not 1 <= workers <= 8:
             raise FadError("CONFIG", "Il numero di download paralleli deve essere tra 1 e 8.")
         self.http, self.account = http, account
@@ -116,12 +133,16 @@ class Downloader:
         self.workers, self.resume_files, self.keep_versions = workers, resume_files, keep_versions
         self._budget_lock = Lock()
 
+    # Aggiorna il totale dei byte sotto lock, evitando conteggi concorrenti errati.
     def consume(self, size):
+        # Il controllo e l'incremento devono essere indivisibili: due thread
+        # potrebbero altrimenti superare insieme il budget senza accorgersene.
         with self._budget_lock:
             if self.total_bytes + size > self.limits.run_bytes:
                 raise FadError("LIMIT", "Limite totale del download raggiunto.")
             self.total_bytes += size
 
+    # Mantiene una coda limitata di download, lasciando archivio e manifest al coordinatore.
     def _parallel(self, tasks, root, records):
         """Coda limitata; solo il thread coordinatore modifica manifest e archivio."""
         from concurrent.futures import ThreadPoolExecutor
@@ -130,11 +151,18 @@ class Downloader:
         if not hasattr(self.http, "clone"):
             raise FadError("CONFIG", "Il trasporto non supporta sessioni isolate.")
         paths = [task.relative for task in tasks]
-        if len({t.resource.id for t in tasks}) != len(tasks) or len(set(paths)) != len(paths) or any(
-            a.startswith(b + "/") for a in paths for b in paths if a != b
-        ):
+        resource_ids = {task.resource.id for task in tasks}
+        if len(resource_ids) != len(tasks) or len(set(paths)) != len(paths):
             raise FadError("CONFIG", "Destinazioni sovrapposte nel piano parallelo.")
 
+        # Due thread non devono scrivere in percorsi sovrapposti, ad esempio
+        # un file "corso/pagina" e un allegato "corso/pagina/immagine.png".
+        for path in paths:
+            for other_path in paths:
+                if path != other_path and path.startswith(other_path + "/"):
+                    raise FadError("CONFIG", "Destinazioni sovrapposte nel piano parallelo.")
+
+        # Scarica una risorsa con un client isolato e chiude la sessione al termine.
         def work(task, old):
             client = prototype.clone()
             worker = Downloader(client, self.account, resume_files=self.resume_files)
@@ -142,8 +170,9 @@ class Downloader:
             try:
                 check_cancel(client.cancel)
                 if task.resource.kind == "file":
-                    return worker.transfer(root, task.resource.url, task.relative, old,
-                                           task.resource.size)
+                    return worker.transfer(
+                        root, task.resource.url, task.relative, old, task.resource.size
+                    )
                 if task.resource.kind not in SUPPORTED:
                     raise FadError("UNSUPPORTED", "Tipo attività non supportato.")
                 return worker.export(root, task, old)
@@ -151,17 +180,23 @@ class Downloader:
                 client.close()
 
         source = iter(tasks)
+
         # Congela le credenziali del run: una riautenticazione del coordinatore non
         # può trasferire cookie di un account diverso ai task ancora da avviare.
-        with closing(self.http.clone()) as prototype, ThreadPoolExecutor(
-            max_workers=self.workers, thread_name_prefix="fad"
-        ) as pool:
+        with (
+            closing(self.http.clone()) as prototype,
+            ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="fad") as pool,
+        ):
+            # Ogni elemento della coda è un Future, cioè il risultato di un lavoro.
+            # Avvia al massimo workers download per limitare connessioni e memoria.
             pending = deque()
             for task in source:
                 pending.append(pool.submit(work, task, records.get(task.resource.id)))
                 if len(pending) == self.workers:
                     break
             while pending:
+                # Il coordinatore consuma i risultati nell'ordine del piano.
+                # Dopo ogni risultato avvia un nuovo download per riempire il posto libero.
                 future = pending.popleft()
                 try:
                     yield future.result()
@@ -171,6 +206,7 @@ class Downloader:
                 if task is not None:
                     pending.append(pool.submit(work, task, records.get(task.resource.id)))
 
+    # Scarica il file con controlli HTTP, dimensione e protezione delle modifiche locali.
     @monitored("download.transfer")
     def transfer(self, root, url, relative, old=None, expected_size=None):
         if self.resume_files:
@@ -192,11 +228,14 @@ class Downloader:
                 if before is None or current is None:
                     raise FadError("INVALID_CONTENT", "HTTP 304 senza copia valida.")
                 if current != before:
-                    raise FadError("CONFLICT", "File locale modificato durante la richiesta: conservato.")
+                    raise FadError(
+                        "CONFLICT", "File locale modificato durante la richiesta: conservato."
+                    )
                 return dict(old), "invariato"
             if "/login/" in urlsplit(response.url).path:
                 raise FadError("AUTH_REQUIRED", "Sessione scaduta: accedere e ritentare.")
 
+            # Controlla i blocchi ricevuti e aggiorna il totale prima della scrittura.
             def chunks():
                 size = 0
                 first = True
@@ -234,11 +273,17 @@ class Downloader:
                 "etag": response.headers.get("ETag"),
                 "modified": response.headers.get("Last-Modified"),
             }
-            status = (
-                "invariato" if before == (size, digest) else "aggiornato" if old else "scaricato"
-            )
+
+            # Distingue un file identico da una nuova versione o dal primo download.
+            if before == (size, digest):
+                status = "invariato"
+            elif old:
+                status = "aggiornato"
+            else:
+                status = "scaricato"
             return record, status
 
+    # Esporta una pagina e i suoi allegati in una nuova cartella della raccolta.
     @monitored("download.export")
     def export(self, root, task, old):
         if old:
@@ -249,6 +294,7 @@ class Downloader:
         generation = task.relative + "/" + uuid.uuid4().hex
         assets, names = [], set()
 
+        # Scarica un allegato dell'esportazione una sola volta per nome.
         def write_asset(url, name):
             if name not in names:
                 record, _ = self.transfer(root, url, generation + "/assets/" + name)
@@ -268,6 +314,7 @@ class Downloader:
             "assets": assets,
         }, "aggiornato" if old else "scaricato"
 
+    # Esegue il piano e registra risultati, archivio e operazioni ancora da completare.
     @monitored("download.run")
     def run(self, tasks, workspace, emit=lambda text: None):
         tasks = list(tasks)
@@ -304,6 +351,7 @@ class Downloader:
                     ],
                 },
             )
+
             # Vincola il workspace anche se la prima operazione fallisce.
             root.write_json(".fad/manifest.json", manifest)
             auth_failed = False
@@ -313,11 +361,16 @@ class Downloader:
 
                 for task in tasks:
                     old = manifest["records"].get(task.resource.id)
-                    if old and all(root.fingerprint(item["path"]) == (item["size"], item["sha256"])
-                                   for item in [old, *old.get("assets", [])]):
+                    if old and all(
+                        root.fingerprint(item["path"]) == (item["size"], item["sha256"])
+                        for item in [old, *old.get("assets", [])]
+                    ):
                         retain(root, task.resource.id, old)
-            parallel = self._parallel(tasks, root, dict(manifest["records"])) if self.workers > 1 else None
+            parallel = (
+                self._parallel(tasks, root, dict(manifest["records"])) if self.workers > 1 else None
+            )
             if parallel:
+                # Annulla il lavoro in caso di errore e attende la chiusura dei download avviati.
                 def close_parallel(error_type, error, traceback):
                     if error_type is not None:
                         self.http.cancel.set()
@@ -339,6 +392,7 @@ class Downloader:
                         raise FadError("UNSUPPORTED", "Tipo attività non supportato nella 0.0.1.")
                     old = manifest["records"].get(r.id)
 
+                    # Usa il risultato parallelo disponibile oppure esegue il download nel coordinatore.
                     def execute():
                         nonlocal prepared
                         if prepared is not None:
@@ -446,26 +500,30 @@ class Downloader:
                 r.status not in {"scaricato", "aggiornato", "invariato"} for r in results
             )
             report["resources"] = len(results)
-            report["files"] = sum(
-                1 + len(manifest["records"].get(r.resource_id, {}).get("assets", []))
-                for r in results
-                if r.status in {"scaricato", "aggiornato", "invariato"}
-            )
-            failures = {
-                r.resource_id
-                for r in results
-                if r.status in {"fallito", "annullato", "conflitto", "archiviazione_fallita"}
-            }
+
+            # Conta i file delle risorse riuscite e raccoglie quelle da ritentare.
+            report["files"] = 0
+            failures = set()
+            for result in results:
+                if result.status in {"scaricato", "aggiornato", "invariato"}:
+                    record = manifest["records"].get(result.resource_id, {})
+                    report["files"] += 1 + len(record.get("assets", []))
+                if result.status in {"fallito", "annullato", "conflitto", "archiviazione_fallita"}:
+                    failures.add(result.resource_id)
+
+            # Il piano recuperabile contiene solo le operazioni ancora incomplete.
+            pending_tasks = []
+            for task in tasks:
+                if task.resource.id in failures:
+                    pending_tasks.append(
+                        {"resource": resource_data(task.resource), "relative": task.relative}
+                    )
             root.write_json(
                 ".fad/pending.json",
                 {
                     "version": 1,
                     "account": self.account.key,
-                    "tasks": [
-                        {"resource": resource_data(t.resource), "relative": t.relative}
-                        for t in tasks
-                        if t.resource.id in failures
-                    ],
+                    "tasks": pending_tasks,
                 },
             )
             if self.archive:
@@ -483,6 +541,7 @@ class Downloader:
             return report
 
 
+# Genera l'indice locale con collegamenti ai file scaricati.
 def index_html(manifest, root=None):
     groups = {}
     for record in manifest["records"].values():
@@ -508,6 +567,7 @@ def index_html(manifest, root=None):
     return html_page("FAD Downloader - Raccolta locale", body)
 
 
+# Confronta dimensioni e impronte dei file con i valori registrati nel manifest.
 @monitored("integrity.verify")
 def verify(workspace):
     """Verifica read-only con digest indipendente dalla routine di trasferimento."""
@@ -535,6 +595,7 @@ def verify(workspace):
     return {"checked": checked, "issues": issues}
 
 
+# Confronta il catalogo remoto con i materiali presenti nella raccolta.
 def compare_catalog(catalog, workspace, account):
     """Confronta le risorse scaricabili della FAD con il manifest e i file presenti."""
     root = SafeRoot(workspace)
@@ -548,13 +609,15 @@ def compare_catalog(catalog, workspace, account):
         if not record:
             missing.append(resource.name)
             continue
-        if any(root.fingerprint(item["path"]) is None
-               for item in [record, *record.get("assets", [])]):
+        if any(
+            root.fingerprint(item["path"]) is None for item in [record, *record.get("assets", [])]
+        ):
             missing.append(resource.name)
     result["missing"] = missing
     return result
 
 
+# Prepara nuovi percorsi per conservare anche i file locali in conflitto.
 def alternate_tasks(workspace, account):
     """Nuove copie per i conflitti; la copia modificata non viene sovrascritta."""
     from dataclasses import replace

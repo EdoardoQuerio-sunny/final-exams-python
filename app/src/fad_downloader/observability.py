@@ -1,5 +1,6 @@
 """Eventi strutturati senza dati autenticati, payload HTTP o messaggi remoti."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -16,6 +17,7 @@ import uuid
 from .domain import FadError
 from .storage import SafeRoot
 
+# Prepara il logger e gli elenchi dei campi e dei percorsi registrabili.
 logger = logging.getLogger("fad_downloader.events")
 logger.addHandler(logging.NullHandler())
 logger.propagate = False
@@ -70,22 +72,22 @@ ROUTES = {
 }
 
 
+# Classifica il percorso HTTP senza registrare l'indirizzo completo.
 def route_name(url):
     from urllib.parse import urlsplit
 
     try:
         path = urlsplit(url).path
-        return (
-            "pluginfile"
-            if path.startswith("/pluginfile.php/")
-            else path
-            if path in ROUTES
-            else "blocked"
-        )
+        if path.startswith("/pluginfile.php/"):
+            return "pluginfile"
+        if path in ROUTES:
+            return path
+        return "blocked"
     except ValueError:
         return "invalid"
 
 
+# Registra soltanto i nomi dei parametri ammessi, escludendone i valori.
 def query_names(url):
     from urllib.parse import parse_qs, urlsplit
 
@@ -112,6 +114,7 @@ def query_names(url):
         return "invalid"
 
 
+# Filtra i campi del log usando uno schema che esclude dati liberi e segreti.
 def event(name, level=logging.INFO, **fields):
     """Schema chiuso: stringhe libere, URL, percorsi e segreti non sono ammessi."""
     if not re.fullmatch(r"[a-z0-9_.]+", name):
@@ -127,6 +130,7 @@ def event(name, level=logging.INFO, **fields):
     logger.log(level, "", extra={"event_data": data})
 
 
+# Registra il tipo di errore e la posizione nel codice senza dati autenticati.
 def failure(name, exc):
     # Solo nomi funzione e numeri di riga: niente testo dell'eccezione, sorgente o locals.
     frames = ":".join(
@@ -142,6 +146,7 @@ def failure(name, exc):
     )
 
 
+# Associa gli eventi alla stessa operazione e ne misura la durata.
 @contextmanager
 def span(name):
     parent = operation.get()
@@ -159,8 +164,11 @@ def span(name):
         operation.reset(token)
 
 
+# Prepara il decoratore che registra l'inizio e la fine di una funzione.
 def monitored(name):
+    # Collega il nome dell'operazione alla funzione da monitorare.
     def decorate(function):
+        # Esegue la funzione dentro il contesto che misura e registra l'operazione.
         @wraps(function)
         def wrapped(*args, **kwargs):
             with span(name):
@@ -171,7 +179,9 @@ def monitored(name):
     return decorate
 
 
+# Trasforma gli eventi filtrati in righe JSON leggibili dagli strumenti di verifica.
 class JsonFormatter(logging.Formatter):
+    # Converte l'evento già filtrato in una riga JSON.
     def format(self, record):
         data = dict(getattr(record, "event_data", {"event": "unstructured_record_suppressed"}))
         data.update(
@@ -183,7 +193,9 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(data, ensure_ascii=False)
 
 
+# Scrive log con rotazione e permessi privati.
 class PrivateRotatingHandler(RotatingFileHandler):
+    # Apre il file di log con permessi riservati all'utente.
     def _open(self):
         fd = os.open(
             self.baseFilename,
@@ -193,6 +205,7 @@ class PrivateRotatingHandler(RotatingFileHandler):
         return os.fdopen(fd, "a", encoding="utf-8")
 
 
+# Sceglie la directory dei log prevista dal sistema operativo.
 def default_log_dir():
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
@@ -202,6 +215,7 @@ def default_log_dir():
     )
 
 
+# Configura una sola volta il log con rotazione e permessi privati.
 def configure(level="INFO", directory=None, enabled=True, max_bytes=5 * 1024**2, backups=5):
     global log_path
     for handler in list(logger.handlers):

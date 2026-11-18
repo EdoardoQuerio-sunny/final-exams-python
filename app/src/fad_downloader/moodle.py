@@ -1,11 +1,11 @@
 """Scoperta Moodle: API di lettura se disponibili, fallback HTML esplicito."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from copy import copy
-from queue import Queue
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -27,6 +27,7 @@ from .network import HttpClient, validate_url
 from .observability import event, monitored
 
 
+# Interpreta l'HTML e riconosce le pagine di login o di errore di Moodle.
 def soup_document(content, url):
     soup = BeautifulSoup(content, "html.parser")
     if "/login/" in urlsplit(url).path or soup.select_one('input[name="logintoken"]'):
@@ -36,12 +37,18 @@ def soup_document(content, url):
     main = soup.select_one("#region-main")
     if main and soup.body and soup.body.get("id") == "page-mod-resource-view":
         message = " ".join(main.get_text(" ", strip=True).casefold().split())
-        if (message.startswith("questo corso al momento non")
-                and "disponibile agli studenti" in message and len(message) < 256):
-            raise FadError("COURSE_UNAVAILABLE", "Il corso collegato non è disponibile agli studenti.")
+        if (
+            message.startswith("questo corso al momento non")
+            and "disponibile agli studenti" in message
+            and len(message) < 256
+        ):
+            raise FadError(
+                "COURSE_UNAVAILABLE", "Il corso collegato non è disponibile agli studenti."
+            )
     return soup
 
 
+# Raccoglie gli allegati ammessi verificando ogni indirizzo prima di usarlo.
 def file_links(soup, base):
     links = {}
     for tag in soup.select("a[href], object[data], embed[src], iframe[src]"):
@@ -56,7 +63,9 @@ def file_links(soup, base):
     return list(links.values())
 
 
+# Legge corsi e attività attraverso la sessione autenticata della FAD.
 class Moodle:
+    # Prepara account, sezioni e avvisi della scansione corrente.
     def __init__(self, http: HttpClient):
         self.http = http
         self.account = None
@@ -66,11 +75,13 @@ class Moodle:
         self.sections = {}
         self.snap_complete = set()
 
+    # Chiude il client e cancella i riferimenti alla sessione in memoria.
     def close(self):
         self.http.close()
         self.account = None
         self.sesskey = None
 
+    # Richiede l'uscita da Moodle e chiude comunque la sessione locale.
     @monitored("auth.logout")
     def logout(self):
         try:
@@ -84,6 +95,7 @@ class Moodle:
         finally:
             self.close()
 
+    # Invia il modulo di accesso e verifica l'account sulla pagina autenticata.
     @monitored("auth.login")
     def login(self, username, password):
         raw, _ = self.http.document(ORIGIN + "/login/index.php")
@@ -132,10 +144,12 @@ class Moodle:
         event("auth.accepted")
         return self.account
 
+    # Scarica una pagina e ne controlla il contenuto prima di analizzarla.
     def page(self, url):
         content, final = self.http.document(url)
         return soup_document(content, final), final
 
+    # Richiede un metodo Moodle di lettura e riconosce gli errori di sessione.
     def ajax(self, method, args):
         if not self.sesskey or method in self.unavailable:
             return None
@@ -166,6 +180,7 @@ class Moodle:
             self.unavailable.add(method)
             return None
 
+    # Raccoglie i corsi visibili usando l'API di lettura o le pagine HTML.
     @monitored("scan.courses")
     def courses(self):
         courses = {}
@@ -206,6 +221,7 @@ class Moodle:
         event("scan.courses_result", courses=len(courses), partial=not complete)
         return list(courses.values())
 
+    # Costruisce i metadati e l'identificativo stabile di una risorsa.
     def resource(self, course, mid, name, kind, url, section="", size=None):
         identity = stable_url(url)
         if kind == "quiz_review":
@@ -215,6 +231,7 @@ class Moodle:
             rid, course.id, course.name, section or "Generale", mid, name, kind, url, size
         )
 
+    # Raccoglie le attività e le sezioni del corso, gestendo anche le pagine successive.
     def activities(self, course):
         found = {}
         data = self.ajax("core_course_get_contents", {"courseid": course.id, "options": []})
@@ -228,11 +245,10 @@ class Moodle:
                     mid, kind = int(mod["id"]), mod.get("modname", "unknown")
                     name, url = mod.get("name", str(mid)), mod.get("url", "")
                     sn = section.get("name", "Generale")
-                    contents = [
-                        c
-                        for c in mod.get("contents", [])
-                        if c.get("type") == "file" and c.get("fileurl")
-                    ]
+                    contents = []
+                    for content in mod.get("contents", []):
+                        if content.get("type") == "file" and content.get("fileurl"):
+                            contents.append(content)
                     if kind in {"folder", "resource"} and contents:
                         for item in contents:
                             r = self.resource(
@@ -339,15 +355,14 @@ class Moodle:
                     continue
                 name = unquote(urlsplit(link).path.rsplit("/", 1)[-1])
                 r = self.resource(course, 0, name, "file", link)
-                owner = next(
-                    (
-                        tag.find_parent("li", class_="section")
-                        for tag in soup.select("a[href], object[data], embed[src], iframe[src]")
-                        if urljoin(base, tag.get("href") or tag.get("data") or tag.get("src"))
-                        == link
-                    ),
-                    None,
-                )
+
+                # Individua la sezione del primo elemento HTML che contiene il collegamento.
+                owner = None
+                for tag in soup.select("a[href], object[data], embed[src], iframe[src]"):
+                    address = tag.get("href") or tag.get("data") or tag.get("src")
+                    if urljoin(base, address) == link:
+                        owner = tag.find_parent("li", class_="section")
+                        break
                 sid = re.fullmatch(r"section-(\d+)", owner.get("id", "")) if owner else None
                 if sid:
                     index = int(sid.group(1))
@@ -363,6 +378,7 @@ class Moodle:
             )
         return list(found.values())
 
+    # Carica le sezioni visibili del tema Snap tramite i frammenti di lettura.
     def snap_sections(self, course, soup):
         """Legge i frammenti del tema senza eseguire il JavaScript ricevuto."""
         scripts = "\n".join(tag.get_text() for tag in soup.select("script"))
@@ -391,11 +407,12 @@ class Moodle:
                 )
         if not config.get("partialrender"):
             return soup
-        existing = {
-            int(n["id"].split("-")[1])
-            for n in soup.select('li.section[id^="section-"]')
-            if re.fullmatch(r"section-\d+", n["id"])
-        }
+
+        # Evita di richiedere le sezioni già incluse nella pagina iniziale.
+        existing = set()
+        for section in soup.select('li.section[id^="section-"]'):
+            if re.fullmatch(r"section-\d+", section["id"]):
+                existing.add(int(section["id"].split("-")[1]))
         fragments = []
         loaded = set(existing)
         attempts = 0
@@ -453,6 +470,7 @@ class Moodle:
             self.snap_complete.add(course.id)
         return BeautifulSoup(str(soup) + "\n" + "\n".join(fragments), "html.parser")
 
+    # Ricava gli allegati e i tentativi completati dalle attività del corso.
     def expand(self, course, resource):
         if resource.kind == "assign":
             soup, base = self.page(resource.url)
@@ -460,19 +478,22 @@ class Moodle:
             if main is None:
                 self.warnings.append(f"{resource.name}: contenuto del compito non riconosciuto.")
                 return [resource]
-            return [resource, *[
-                replace(
-                    self.resource(
-                        course, resource.activity_id,
-                        unquote(urlsplit(url).path.rsplit("/", 1)[-1]),
-                        "file", url, resource.section,
-                    ),
+
+            # Conserva il compito e aggiunge gli allegati mantenendo la sezione di origine.
+            expanded = [resource]
+            for url in file_links(main, base):
+                filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                attachment = self.resource(
+                    course, resource.activity_id, filename, "file", url, resource.section
+                )
+                attachment = replace(
+                    attachment,
                     activity_name=resource.activity_name or resource.name,
                     section_index=resource.section_index,
                     section_id=resource.section_id,
                 )
-                for url in file_links(main, base)
-            ]]
+                expanded.append(attachment)
+            return expanded
         if resource.kind == "quiz":
             soup, base = self.page(resource.url)
             result = []
@@ -483,8 +504,14 @@ class Moodle:
                 if not headers and table:
                     header_row = table.find("tr")
                     headers = header_row.find_all("th", recursive=False) if header_row else []
-                state_index = next((i for i, header in enumerate(headers)
-                                    if header.get_text(" ", strip=True).casefold() in {"stato", "state", "status"}), None)
+
+                # Cerca la colonna dello stato perché l'ordine cambia tra temi Moodle.
+                state_index = None
+                for index, header in enumerate(headers):
+                    title = header.get_text(" ", strip=True).casefold()
+                    if title in {"stato", "state", "status"}:
+                        state_index = index
+                        break
                 cells = row.find_all("td", recursive=False)
                 if state is None and state_index is not None and state_index < len(cells):
                     state = cells[state_index]
@@ -536,36 +563,48 @@ class Moodle:
                 raw = b"".join(self.http.chunks(response, 20 * 1024**2))
                 soup = soup_document(raw, response.url)
                 if urlsplit(response.url).path.startswith("/pluginfile.php/"):
-                    # A real HTML attachment must be exported passively, never
-                    # saved as executable original HTML or parsed as a Moodle view.
-                    return [replace(
-                        self.resource(course, resource.activity_id, resource.name,
-                                      "page", response.url, resource.section),
-                        activity_name=resource.activity_name or resource.name,
-                        section_index=resource.section_index,
-                        section_id=resource.section_id,
-                    )]
+                    # Un allegato HTML va esportato come contenuto statico ripulito,
+                    # così il file locale non esegue il codice della pagina originale.
+                    return [
+                        replace(
+                            self.resource(
+                                course,
+                                resource.activity_id,
+                                resource.name,
+                                "page",
+                                response.url,
+                                resource.section,
+                            ),
+                            activity_name=resource.activity_name or resource.name,
+                            section_index=resource.section_index,
+                            section_id=resource.section_id,
+                        )
+                    ]
                 links = file_links(soup, response.url)
                 if not links:
                     self.warnings.append(f"{resource.name}: nessun allegato riconosciuto.")
-                return [
-                    replace(
-                        self.resource(
-                            course,
-                            resource.activity_id,
-                            unquote(urlsplit(url).path.rsplit("/", 1)[-1]),
-                            "file",
-                            url,
-                            resource.section,
-                        ),
+
+                # Costruisce un elemento per allegato e conserva le sottocartelle Moodle.
+                expanded = []
+                for url in links:
+                    filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                    attachment = self.resource(
+                        course, resource.activity_id, filename, "file", url, resource.section
+                    )
+                    subfolder = ""
+                    if resource.kind == "folder":
+                        subfolder = self.folder_path(url)
+                    attachment = replace(
+                        attachment,
                         activity_name=resource.activity_name or resource.name,
                         section_index=resource.section_index,
-                        subfolder=self.folder_path(url) if resource.kind == "folder" else "",
+                        subfolder=subfolder,
                     )
-                    for url in links
-                ]
+                    expanded.append(attachment)
+                return expanded
         return [resource]
 
+    # Ricostruisce le sottocartelle dell'allegato dal percorso Moodle.
     @staticmethod
     def folder_path(url):
         """pluginfile/context/mod_folder/content/revision/path/file."""
@@ -577,17 +616,24 @@ class Moodle:
         index = parts.index("mod_folder")
         return "/".join(clean_name(p) for p in parts[index + 3 : -1] if p)
 
+    # Espande piccoli gruppi di attività con client separati e risultati ordinati.
     def expanded_activities(self, course, resources, workers):
-        """Expand with isolated clients, bounded work and deterministic ordering."""
         resources = iter(resources)
         with ExitStack() as stack:
-            clients = Queue()
+            # Ogni lavoro del gruppo usa un client distinto. ExitStack li chiude
+            # anche quando una richiesta fallisce o l'utente annulla la scansione.
+            clients = []
             for _ in range(workers):
-                clients.put(stack.enter_context(closing(self.http.clone())))
+                client = stack.enter_context(closing(self.http.clone()))
+                clients.append(client)
+
+            # Il pool esegue le richieste nei thread. Il blocco with attende che
+            # finiscano prima di chiudere i client registrati nello stack.
             pool = stack.enter_context(ThreadPoolExecutor(max_workers=workers))
 
-            def expand(resource):
-                client = clients.get()
+            # Ogni thread raccoglie avvisi separati. La copia mantiene le stesse
+            # impostazioni della scansione, ma usa il client assegnato al lavoro.
+            def expand(resource, client):
                 worker = copy(self)
                 worker.http = client
                 worker.warnings = []
@@ -595,24 +641,29 @@ class Moodle:
                     return worker.expand(course, resource), worker.warnings, None
                 except FadError as exc:
                     return [], worker.warnings, exc
-                finally:
-                    clients.put(client)
 
             while True:
+                # Parte un solo gruppo alla volta, così ogni client viene
+                # riutilizzato solo dopo la conclusione della richiesta precedente.
                 batch = []
-                for _ in range(workers):
+                for client in clients:
                     resource = next(resources, None)
                     if resource is None:
                         break
                     check_cancel(self.http.cancel)
-                    batch.append((resource, pool.submit(expand, resource)))
+                    future = pool.submit(expand, resource, client)
+                    batch.append((resource, future))
                 if not batch:
                     return
+
+                # Il coordinatore legge i Future nell'ordine delle risorse,
+                # anche se le richieste dei thread terminano in ordine diverso.
                 for resource, future in batch:
                     expanded, warnings, error = future.result()
                     self.warnings.extend(warnings)
                     yield resource, expanded, error
 
+    # Scansiona i corsi e pubblica copie del catalogo per aggiornare l'interfaccia.
     @monitored("scan.catalog")
     def scan(self, emit=lambda text: None, progress=lambda catalog: None, workers=3):
         if type(workers) is not int or not 1 <= workers <= 3:
@@ -621,32 +672,36 @@ class Moodle:
         self.sections = {}
         self.snap_complete = set()
         catalog = Catalog(courses=self.courses())
+
+        # Copia le liste prima di passarle alla GUI, evitando modifiche durante la lettura.
         def publish():
-            # Snapshot: the GUI must never iterate lists being mutated by this worker.
-            progress(Catalog(
-                courses=list(catalog.courses),
-                resources=list(catalog.resources),
-                sections=sorted(self.sections.values(), key=lambda s: (s.course_id, s.index)),
-            ))
+            progress(
+                Catalog(
+                    courses=list(catalog.courses),
+                    resources=list(catalog.resources),
+                    sections=sorted(self.sections.values(), key=lambda s: (s.course_id, s.index)),
+                )
+            )
 
         publish()
         for index, course in enumerate(catalog.courses, 1):
             check_cancel(self.http.cancel)
             emit(f"Scansione corso {index}/{len(catalog.courses)}: " + course.name)
             try:
-                with closing(self.expanded_activities(course, self.activities(course), workers)) as activities:
+                with closing(
+                    self.expanded_activities(course, self.activities(course), workers)
+                ) as activities:
                     for resource, expanded, error in activities:
                         try:
                             if error is not None:
                                 raise error
-                            catalog.resources.extend(
-                                replace(
+                            for item in expanded:
+                                item = replace(
                                     item,
                                     section_id=item.section_id or resource.section_id,
                                     section_index=resource.section_index,
                                 )
-                                for item in expanded
-                            )
+                                catalog.resources.append(item)
                         except FadError as exc:
                             if exc.code in {"CANCELLED", "AUTH_REQUIRED"}:
                                 raise

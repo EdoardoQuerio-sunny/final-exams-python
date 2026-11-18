@@ -4,6 +4,7 @@ Su Linux le aperture sono relative a directory descriptor con O_NOFOLLOW.
 Su Windows il percorso viene validato: il collaudo di sicurezza principale è Linux.
 """
 
+# Importa le librerie e i componenti necessari al modulo.
 from contextlib import contextmanager
 import hashlib
 import json
@@ -17,6 +18,7 @@ import uuid
 from .domain import Account, FadError
 
 
+# Rende un nome utilizzabile su Windows e Linux e ne limita la lunghezza.
 def clean_name(value: str) -> str:
     value = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", value).strip().rstrip(" .") or "Senza_nome"
     if re.match(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", value, re.I):
@@ -27,6 +29,7 @@ def clean_name(value: str) -> str:
     return value
 
 
+# Applica un modello solo con i segnaposto consentiti e produce un singolo nome.
 def render_name(template: str, values: dict) -> str:
     if len(template) > 200:
         raise FadError("CONFIG", "Template troppo lungo.")
@@ -42,6 +45,7 @@ def render_name(template: str, values: dict) -> str:
     return clean_name(name)
 
 
+# Rifiuta percorsi vuoti, risalite di directory e componenti non sicuri.
 def components(relative: str) -> list[str]:
     if not isinstance(relative, str) or len(relative) > 2000:
         raise FadError("PATH", "Percorso non valido.")
@@ -51,7 +55,9 @@ def components(relative: str) -> list[str]:
     return parts
 
 
+# Centralizza i controlli sui percorsi e le scritture protette della raccolta.
 class SafeRoot:
+    # Prepara la directory protetta e rifiuta i collegamenti simbolici lungo il percorso.
     def __init__(self, root: Path, create: bool = False):
         self.root = Path(os.path.abspath(root.expanduser()))
         for parent in [*reversed(self.root.parents), self.root]:
@@ -62,10 +68,13 @@ class SafeRoot:
         if not self.root.is_dir():
             raise FadError("PATH", "Directory di lavoro non trovata.")
 
+    # Apre la directory del file con i controlli disponibili sul sistema operativo.
     @contextmanager
     def parent(self, relative: str, create: bool = False):
         parts = components(relative)
         if os.name == "posix":
+            # Su Linux ogni directory è aperta tramite un descrittore. O_NOFOLLOW
+            # impedisce di attraversare link simbolici anche se il percorso cambia.
             fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 for name in parts[:-1]:
@@ -77,6 +86,9 @@ class SafeRoot:
                     child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                     os.close(fd)
                     fd = child
+
+                # yield lascia usare la directory al blocco with chiamante.
+                # Il finally la chiude sia in caso di successo sia in caso di errore.
                 yield fd, parts[-1]
             finally:
                 os.close(fd)
@@ -93,6 +105,7 @@ class SafeRoot:
                 raise FadError("PATH", "Link simbolico non consentito.")
             yield None, str(target)
 
+    # Apre soltanto un file regolare all'interno della directory protetta.
     @contextmanager
     def open_read(self, relative: str):
         with self.parent(relative) as (fd, name):
@@ -103,6 +116,7 @@ class SafeRoot:
             with os.fdopen(handle, "rb") as stream:
                 yield stream
 
+    # Legge il file entro il limite previsto per i dati di stato.
     def read(self, relative: str, limit: int = 20 * 1024 * 1024) -> bytes:
         with self.open_read(relative) as handle:
             data = handle.read(limit + 1)
@@ -110,6 +124,7 @@ class SafeRoot:
             raise FadError("LIMIT", "File di stato troppo grande.")
         return data
 
+    # Calcola dimensione e SHA256 del file per riconoscere modifiche locali.
     def fingerprint(self, relative: str) -> tuple[int, str] | None:
         try:
             with self.open_read(relative) as handle:
@@ -124,6 +139,7 @@ class SafeRoot:
         except FileNotFoundError:
             return None
 
+    # Scrive prima un file temporaneo e lo pubblica dopo i controlli finali.
     def write(self, relative: str, chunks, expected="any") -> tuple[int, str]:
         """Il temporaneo non diventa definitivo prima di aver consumato/verificato i chunk."""
         with self.parent(relative, create=True) as (fd, name):
@@ -132,6 +148,8 @@ class SafeRoot:
                 temp = str(Path(name).with_name(temp))
             handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
             try:
+                # Prima completa la scrittura del temporaneo, calcolando l'impronta
+                # dai blocchi ricevuti senza caricare tutto il file in memoria.
                 size, digest = 0, hashlib.sha256()
                 with os.fdopen(handle, "wb") as stream:
                     for chunk in chunks:
@@ -140,6 +158,9 @@ class SafeRoot:
                         size += len(chunk)
                     stream.flush()
                     os.fsync(stream.fileno())
+
+                # Ricontrolla il file di destinazione per conservare eventuali
+                # modifiche fatte dall'utente durante il trasferimento.
                 if expected != "any" and self.fingerprint(relative) != expected:
                     raise FadError(
                         "CONFLICT", "File cambiato durante il trasferimento; copia preservata."
@@ -150,6 +171,8 @@ class SafeRoot:
                         raise FadError("PATH", "Destinazione non regolare.")
                 except FileNotFoundError:
                     pass
+
+                # Solo ora il temporaneo sostituisce la destinazione con un'operazione atomica.
                 os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
                 if fd is not None:
                     os.fsync(fd)
@@ -164,6 +187,7 @@ class SafeRoot:
                 except FileNotFoundError:
                     pass
 
+    # Decodifica il JSON locale e segnala i file di stato danneggiati.
     def json(self, relative: str, default=None):
         try:
             return json.loads(self.read(relative))
@@ -174,6 +198,7 @@ class SafeRoot:
                 "STATE", "File JSON corrotto; conservare una copia prima del recupero."
             ) from None
 
+    # Elimina il file indicato dopo averne controllato il percorso.
     def remove(self, relative: str):
         """Rimuove un file regolare interno senza seguire link simbolici."""
         with self.parent(relative) as (fd, name):
@@ -185,9 +210,11 @@ class SafeRoot:
                 raise FadError("PATH", "Rimozione consentita solo per file regolari.")
             os.unlink(name, dir_fd=fd)
 
+    # Serializza i dati in JSON e li salva con la scrittura protetta.
     def write_json(self, relative: str, data):
         return self.write(relative, [json.dumps(data, ensure_ascii=False, indent=2).encode()])
 
+    # Impedisce a due esecuzioni di modificare contemporaneamente la stessa raccolta.
     @contextmanager
     def lock(self):
         with self.parent(".fad/workspace.lock", create=True) as (fd, name):
@@ -230,6 +257,7 @@ class SafeRoot:
                 os.close(handle)
 
 
+# Legge il manifest verificando versione, account e struttura dei record.
 def load_manifest(root: SafeRoot, account: Account | None = None):
     data = root.json(
         ".fad/manifest.json",

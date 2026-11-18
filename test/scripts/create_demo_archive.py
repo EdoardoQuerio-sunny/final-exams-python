@@ -1,5 +1,6 @@
 """Esempio riproducibile offline: due utenti DB, BLOB e report PDF a più pagine."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fad_downloader.pdf_reports import export_user_report
 from fad_downloader.services import Downloader, plan
 
 
+# Genera un archivio dimostrativo con due utenti e download locali.
 def main():
     project = Path(__file__).resolve().parents[1]
     base = project / "artifacts/demo-database"
@@ -44,5 +46,6 @@ def main():
     print(path)
 
 
+# Avvia lo script solo quando viene eseguito direttamente.
 if __name__ == "__main__":
     main()

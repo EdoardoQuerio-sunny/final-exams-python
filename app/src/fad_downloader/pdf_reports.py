@@ -1,5 +1,6 @@
 """ReportLab: report personale dei download letti dal database SQLite."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from collections import Counter
 from datetime import datetime
 from html import escape
@@ -19,10 +20,12 @@ from .observability import event, monitored
 from .storage import SafeRoot
 
 
+# Rende il testo compatibile con il carattere usato nel PDF.
 def display_text(value):
     return escape(str(value))
 
 
+# Genera il PDF con i download appartenenti all'utente autenticato.
 @monitored("report.pdf")
 def export_user_report(archive, session, destination):
     rows = archive.history(session)
@@ -79,7 +82,7 @@ def export_user_report(archive, session, destination):
     if not rows:
         story.append(Paragraph("Nessun download registrato per questo utente.", styles["Normal"]))
     else:
-
+        # Prepara il testo di una cella evitando che venga interpretato come markup.
         def cell(value):
             return Paragraph(display_text(value), styles["Cell"])
 
@@ -117,6 +120,7 @@ def export_user_report(archive, session, destination):
         )
         story.append(table)
 
+    # Disegna intestazione e numero di pagina durante l'impaginazione del PDF.
     def page(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 8)

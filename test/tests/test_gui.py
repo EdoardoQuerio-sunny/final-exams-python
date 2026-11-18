@@ -1,11 +1,15 @@
+# Importa le librerie e i componenti necessari al modulo.
 import time
 
 import pytest
 
 
+# Verifica che all'avvio compaiano i materiali già scaricati usando i dati locali.
 @pytest.mark.gui
 @pytest.mark.parametrize("stored_in", ["workspace", "database", "empty"])
-def test_startup_restores_downloaded_materials_without_login_or_scan(tmp_path, monkeypatch, stored_in):
+def test_startup_restores_downloaded_materials_without_login_or_scan(
+    tmp_path, monkeypatch, stored_in
+):
     import tkinter as tk
     from dataclasses import replace
     from unittest.mock import Mock
@@ -15,7 +19,12 @@ def test_startup_restores_downloaded_materials_without_login_or_scan(tmp_path, m
     from fad_downloader.demo import DEMO_ACCOUNT, DemoHttp, catalog
     from fad_downloader.domain import Limits, Naming, identifier
     from fad_downloader.services import Downloader, plan
-    from fad_downloader.state import find_downloaded_collection, preferences, save_catalog, save_preferences
+    from fad_downloader.state import (
+        find_downloaded_collection,
+        preferences,
+        save_catalog,
+        save_preferences,
+    )
 
     workspace = tmp_path / "saved"
     database = tmp_path / "users.sqlite3"
@@ -32,13 +41,18 @@ def test_startup_restores_downloaded_materials_without_login_or_scan(tmp_path, m
             archive.register("alice", "AlicePassword!")
             session = archive.login("alice", "AlicePassword!")
             save_catalog(workspace, DEMO_ACCOUNT, found)
-        Downloader(DemoHttp(), DEMO_ACCOUNT, archive=archive, user_session=session).run(tasks, target)
+        Downloader(DemoHttp(), DEMO_ACCOUNT, archive=archive, user_session=session).run(
+            tasks, target
+        )
         if archive:
             archive.logout(session)
         expected = {task.resource.id for task in tasks}
     save_preferences(workspace, Naming(), Limits())
-    monkeypatch.setattr(gui, "find_downloaded_collection", lambda selected, fallback:
-                        find_downloaded_collection(selected, tmp_path / "FAD"))
+    monkeypatch.setattr(
+        gui,
+        "find_downloaded_collection",
+        lambda selected, fallback: find_downloaded_collection(selected, tmp_path / "FAD"),
+    )
     moodle = Mock(side_effect=AssertionError("Il caricamento locale non richiede Moodle"))
     monkeypatch.setattr(gui, "Moodle", moodle)
     try:
@@ -92,6 +106,7 @@ def test_startup_restores_downloaded_materials_without_login_or_scan(tmp_path, m
         window.destroy()
 
 
+# Prova dalla GUI demo anteprima, download e verifica dei file.
 @pytest.mark.gui
 def test_gui_demo_preview_download_verify(tmp_path, monkeypatch):
     import tkinter as tk
@@ -105,6 +120,7 @@ def test_gui_demo_preview_download_verify(tmp_path, monkeypatch):
     app = App(window, demo=True)
     app.workspace.set(str(tmp_path))
 
+    # Elabora gli eventi Tkinter in attesa della conclusione del lavoro in background.
     def drain():
         deadline = time.monotonic() + 10
         while app.future and time.monotonic() < deadline:
@@ -132,7 +148,8 @@ def test_gui_demo_preview_download_verify(tmp_path, monkeypatch):
         app.db_pdf()
         drain()
         assert (tmp_path / "user-report.pdf").read_bytes().startswith(b"%PDF")
-        # Exercise both archive dialogs and the restore button, including assets.
+
+        # Prova entrambe le finestre dell'archivio e il ripristino con gli allegati.
         from tkinter import ttk
 
         app.db_history()

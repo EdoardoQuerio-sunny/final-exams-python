@@ -1,5 +1,6 @@
 """CLI senza import di Tkinter; l'avvio senza sottocomandi apre la GUI."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import argparse
 from getpass import getpass
 import json
@@ -14,6 +15,7 @@ from .storage import SafeRoot
 from .observability import configure, event, failure, monitored
 
 
+# Definisce i comandi e gli argomenti accettati dal terminale.
 def parser():
     p = argparse.ArgumentParser(description="FAD Downloader 0.3.0 - GNU/Linux")
     p.add_argument("--database", type=Path, help="File SQLite degli utenti e dei BLOB")
@@ -57,19 +59,27 @@ def parser():
         if name == "restore-blob":
             command.add_argument("--object-id", type=int, required=True)
         if name in {"scan", "plan", "download"}:
-            command.add_argument("--session-file", type=Path, help="Sessione Moodle JSON da browser SSO")
+            command.add_argument(
+                "--session-file", type=Path, help="Sessione Moodle JSON da browser SSO"
+            )
             command.add_argument("--demo", action="store_true")
             command.add_argument("--username")
             command.add_argument("--course-id", type=int, action="append")
             command.add_argument(
-                "--resource-id", action="append", help="ID dell'oggetto scelto, ripetibile (vedere scan/plan)"
+                "--resource-id",
+                action="append",
+                help="ID dell'oggetto scelto, ripetibile (vedere scan/plan)",
             )
             command.add_argument("--type", choices=("all", "materials", "quizzes"), default="all")
             command.add_argument("--non-interactive", action="store_true")
         if name == "download":
             command.add_argument("--workers", type=int, default=3)
-            command.add_argument("--resume-files", action=argparse.BooleanOptionalAction, default=True)
-            command.add_argument("--keep-versions", action=argparse.BooleanOptionalAction, default=True)
+            command.add_argument(
+                "--resume-files", action=argparse.BooleanOptionalAction, default=True
+            )
+            command.add_argument(
+                "--keep-versions", action=argparse.BooleanOptionalAction, default=True
+            )
             command.add_argument("--dry-run", action="store_true")
             command.add_argument(
                 "--resume", action="store_true", help="Recupera il piano interrotto"
@@ -86,6 +96,7 @@ def parser():
     return p
 
 
+# Prepara configurazione e log, poi esegue il comando richiesto.
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
@@ -101,6 +112,7 @@ def main(argv=None):
     return result
 
 
+# Filtra il catalogo usando gli identificativi e i tipi richiesti dall'utente.
 def _select_resources(resources, args):
     matching = []
     for resource in resources:
@@ -124,6 +136,7 @@ def _select_resources(resources, args):
     return [resource for resource in matching if resource.id in selected]
 
 
+# Collega ogni comando al servizio che svolge l'operazione.
 @monitored("app.execute")
 def _execute(args):
     if not args.command:
@@ -169,14 +182,22 @@ def _execute(args):
             else:
                 import os
 
-                scheduled_password = os.environ.get("FAD_DB_PASSWORD") if getattr(args, "non_interactive", False) else None
-                if getattr(args, "non_interactive", False) and not (args.db_user and scheduled_password):
+                scheduled_password = (
+                    os.environ.get("FAD_DB_PASSWORD")
+                    if getattr(args, "non_interactive", False)
+                    else None
+                )
+                if getattr(args, "non_interactive", False) and not (
+                    args.db_user and scheduled_password
+                ):
                     raise FadError(
                         "AUTH_REQUIRED",
                         "L'archivio richiede un login utente DB interattivo; usare la GUI o omettere --non-interactive.",
                     )
                 username = args.db_user or input("Utente DB: ").strip()
-                db_session = archive.login(username, scheduled_password or getpass("Password utente DB: "))
+                db_session = archive.login(
+                    username, scheduled_password or getpass("Password utente DB: ")
+                )
                 scheduled_password = None
             if args.command == "db-history":
                 print(json.dumps(archive.history(db_session), ensure_ascii=False, indent=2))
@@ -232,22 +253,26 @@ def _execute(args):
         if args.command in {"catalog", "backup", "restore", "recovery"}:
             if args.command == "catalog":
                 catalog, changes = load_catalog(args.workspace)
+
+                # Prepara i dati mostrati dal comando senza includere gli URL autenticati.
+                sections = []
+                for section in catalog.sections:
+                    sections.append(
+                        {
+                            "id": section.id,
+                            "course_id": section.course_id,
+                            "name": section.name,
+                            "index": section.index,
+                            "available": section.available,
+                        }
+                    )
                 result = {
                     "courses": [{"id": c.id, "name": c.name} for c in catalog.courses],
                     "resources": [
                         {"id": r.id, "name": r.name, "kind": r.kind} for r in catalog.resources
                     ],
                     "warnings": catalog.warnings,
-                    "sections": [
-                        {
-                            "id": s.id,
-                            "course_id": s.course_id,
-                            "name": s.name,
-                            "index": s.index,
-                            "available": s.available,
-                        }
-                        for s in catalog.sections
-                    ],
+                    "sections": sections,
                     "changes": changes,
                 }
             elif args.command == "backup":
@@ -307,6 +332,7 @@ def _execute(args):
                 print("Accesso riuscito, ma credenziali non salvate nel .env.", file=sys.stderr)
             password = None
 
+            # Invia al terminale il progresso della scansione.
             def show_scan_message(message):
                 print(message, file=sys.stderr)
 
@@ -326,29 +352,35 @@ def _execute(args):
             save_catalog(args.workspace, account, found)
         if args.command != "download" or args.dry_run:
             # Nessun URL autenticato serializzato; l'anteprima non salva file.
+            task_preview = []
+            for task in tasks:
+                task_preview.append(
+                    {
+                        "id": task.resource.id,
+                        "name": task.resource.name,
+                        "type": task.resource.kind,
+                        "path": task.relative,
+                    }
+                )
+            sections = []
+            for section in found.sections:
+                sections.append(
+                    {
+                        "id": section.id,
+                        "course_id": section.course_id,
+                        "name": section.name,
+                        "available": section.available,
+                    }
+                )
+
+            # Stampa l'anteprima strutturata per poterla leggere anche da altri strumenti.
             print(
                 json.dumps(
                     {
                         "courses": [{"id": c.id, "name": c.name} for c in found.courses],
-                        "tasks": [
-                            {
-                                "id": t.resource.id,
-                                "name": t.resource.name,
-                                "type": t.resource.kind,
-                                "path": t.relative,
-                            }
-                            for t in tasks
-                        ],
+                        "tasks": task_preview,
                         "warnings": found.warnings,
-                        "sections": [
-                            {
-                                "id": s.id,
-                                "course_id": s.course_id,
-                                "name": s.name,
-                                "available": s.available,
-                            }
-                            for s in found.sections
-                        ],
+                        "sections": sections,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -359,6 +391,7 @@ def _execute(args):
             raise FadError("CONFIG", "Nessuna risorsa selezionata.")
         save_catalog(args.workspace, account, found)
 
+        # Ripete il login quando il download segnala una sessione scaduta.
         def reauthenticate():
             new_username, new_password = read_credentials(args.env_file)
             if new_username != username:
@@ -373,8 +406,14 @@ def _execute(args):
                 new_password = None
 
         result = Downloader(
-            client, account, None if args.demo or args.session_file else reauthenticate, archive, db_session,
-            workers=args.workers, resume_files=args.resume_files, keep_versions=args.keep_versions
+            client,
+            account,
+            None if args.demo or args.session_file else reauthenticate,
+            archive,
+            db_session,
+            workers=args.workers,
+            resume_files=args.resume_files,
+            keep_versions=args.keep_versions,
         ).run(tasks, args.workspace)
         for warning in found.warnings:
             print(("Demo: " if args.demo else "Scansione incompleta: ") + warning, file=sys.stderr)
@@ -395,7 +434,11 @@ def _execute(args):
     except FadError as exc:
         failure("app.failed", exc)
         print(f"{exc.code}: {exc}", file=sys.stderr)
-        return 4 if exc.code == "AUTH_REQUIRED" else 2 if exc.code == "CONFIG" else 1
+        if exc.code == "AUTH_REQUIRED":
+            return 4
+        if exc.code == "CONFIG":
+            return 2
+        return 1
     except OSError as exc:
         failure("app.filesystem_failed", exc)
         print("Errore filesystem: controllare percorso, permessi e spazio.", file=sys.stderr)
@@ -407,5 +450,6 @@ def _execute(args):
             archive.logout(db_session)
 
 
+# Avvia lo script solo quando viene eseguito direttamente.
 if __name__ == "__main__":
     raise SystemExit(main())

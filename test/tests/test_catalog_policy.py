@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 
 import pytest
@@ -9,6 +10,7 @@ from fad_downloader.services import Downloader, plan
 from fad_downloader.state import load_catalog, save_catalog
 
 
+# Verifica che le attività non supportate siano conservate come metadati senza richieste HTTP.
 def test_unsupported_activity_saved_but_not_requested(tmp_path):
     found = catalog()
     assignment = replace(
@@ -29,6 +31,7 @@ def test_unsupported_activity_saved_but_not_requested(tmp_path):
     assert result["counts"] == {"non_supportato": 1}
 
 
+# Verifica che i metadati non validi siano rifiutati prima di modificare lo stato locale.
 @pytest.mark.parametrize(
     "url",
     [
@@ -51,6 +54,7 @@ def test_invalid_metadata_is_rejected_before_state_changes(tmp_path, url):
     assert (tmp_path / ".fad/catalog.json").read_bytes() == saved
 
 
+# Controlla i parametri redirect ammessi nei metadati delle attività URL.
 def test_moodle_url_activity_redirect_metadata(tmp_path):
     resource = replace(
         catalog().resources[0], kind="url", url=ORIGIN + "/mod/url/view.php?id=17&redirect=1"

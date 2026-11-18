@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 import time
 from unittest.mock import Mock
 
@@ -8,6 +9,7 @@ from fad_downloader.domain import FadError
 from fad_downloader.env_config import read_credentials, save_credentials
 
 
+# Controlla caricamento delle credenziali e salvataggio dopo un login riuscito.
 @pytest.mark.gui
 def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypatch):
     import tkinter as tk
@@ -26,6 +28,7 @@ def test_gui_reloads_and_saves_credentials_only_after_success(tmp_path, monkeypa
     monkeypatch.setattr("fad_downloader.gui.Moodle", lambda _: moodle)
     app.scan = Mock()
 
+    # Elabora gli eventi Tkinter in attesa della conclusione del lavoro in background.
     def drain():
         deadline = time.monotonic() + 10
         while app.future and time.monotonic() < deadline:

@@ -1,5 +1,6 @@
 """Catalogo, piani recuperabili e backup; nessuna password o cookie persistiti."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from .domain import SUPPORTED_RESOURCE_KINDS
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 
+# Individua la directory delle preferenze in base al sistema operativo.
 def config_root():
     base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     if os.name == "nt":
@@ -22,6 +24,7 @@ def config_root():
     return base / "fad-downloader"
 
 
+# Carica le preferenze globali e verifica i tipi e i limiti salvati.
 @monitored("settings.global_load")
 def preferences():
     path = config_root()
@@ -42,6 +45,7 @@ def preferences():
     return data
 
 
+# Salva directory, nomenclatura e limiti con una scrittura protetta.
 @monitored("settings.global_save")
 def save_preferences(workspace, naming, limits):
     root = SafeRoot(config_root(), create=True)
@@ -57,6 +61,7 @@ def save_preferences(workspace, naming, limits):
         )
 
 
+# Controlla anche gli indirizzi salvati come soli metadati nel catalogo.
 def validate_catalog_resource_url(resource):
     """Un riferimento a un'attività non supportata è metadato, non un permesso HTTP."""
     try:
@@ -82,12 +87,14 @@ def validate_catalog_resource_url(resource):
         raise FadError("URL", "Riferimento attività non valido nel catalogo.")
     if "redirect" in query and query["redirect"] not in (["0"], ["1"]):
         raise FadError("URL", "Parametro attività non valido nel catalogo.")
+
     # Stessa origine, schema, porta e credenziali URL controllati dalla policy esistente.
     validate_url(
         urlunsplit((parts.scheme, parts.netloc, "/course/view.php", urlencode({"id": ids[0]}), ""))
     )
 
 
+# Prepara i metadati della risorsa eliminando i parametri temporanei dell'indirizzo.
 def resource_data(resource):
     data = asdict(resource)
     data["url"] = stable_url(resource.url)
@@ -95,6 +102,7 @@ def resource_data(resource):
     return data
 
 
+# Ricostruisce le risorse solo dopo aver controllato struttura, identificativi e URL.
 def decode_resources(values):
     if not isinstance(values, list) or len(values) > 100000:
         raise FadError("STATE", "Catalogo locale non valido.")
@@ -129,6 +137,7 @@ def decode_resources(values):
     return result
 
 
+# Confronta il nuovo catalogo con il precedente e aggiorna lo stato delle risorse.
 @monitored("state.catalog_save")
 def save_catalog(workspace, account, catalog):
     # Prevalidazione prima di aggiornare il manifest o creare file di stato.
@@ -146,13 +155,13 @@ def save_catalog(workspace, account, catalog):
             "partial": bool(catalog.warnings),
         }
         for key, record in manifest["records"].items():
-            record["remote_state"] = (
-                "presente"
-                if key in new
-                else "non_verificato"
-                if catalog.warnings
-                else "non_più_visibile"
-            )
+            # Una scansione parziale non basta per dichiarare scomparsa una risorsa.
+            if key in new:
+                record["remote_state"] = "presente"
+            elif catalog.warnings:
+                record["remote_state"] = "non_verificato"
+            else:
+                record["remote_state"] = "non_più_visibile"
         root.write_json(".fad/manifest.json", manifest)
         root.write_json(
             ".fad/catalog.json",
@@ -170,6 +179,7 @@ def save_catalog(workspace, account, catalog):
         return changes
 
 
+# Carica il catalogo locale verificando schema e account proprietario.
 @monitored("state.catalog_load")
 def load_catalog(workspace, account=None):
     data = SafeRoot(workspace).json(".fad/catalog.json")
@@ -183,15 +193,17 @@ def load_catalog(workspace, account=None):
         if not isinstance(warnings, list) or any(not isinstance(w, str) for w in warnings):
             raise ValueError
         sections = [Section(**s) for s in data.get("sections", [])]
-        if any(
-            not isinstance(s.id, str)
-            or not isinstance(s.name, str)
-            or type(s.course_id) is not int
-            or type(s.index) is not int
-            or s.index < 0
-            for s in sections
-        ):
-            raise ValueError
+
+        # Controlla ogni sezione prima di ricostruire il catalogo utilizzabile dalla GUI.
+        for section in sections:
+            if (
+                not isinstance(section.id, str)
+                or not isinstance(section.name, str)
+                or type(section.course_id) is not int
+                or type(section.index) is not int
+                or section.index < 0
+            ):
+                raise ValueError
         return Catalog(courses, decode_resources(data["resources"]), warnings, sections), data.get(
             "changes", {}
         )
@@ -199,6 +211,7 @@ def load_catalog(workspace, account=None):
         raise FadError("STATE", "Catalogo locale corrotto.") from None
 
 
+# Ricostruisce l'elenco dei materiali scaricati anche se il catalogo manca.
 def load_downloaded_catalog(workspace):
     """Vista offline dei record scaricati, senza rete o lettura dei BLOB del DB."""
     root = SafeRoot(workspace)
@@ -215,6 +228,7 @@ def load_downloaded_catalog(workspace):
     except FadError as exc:
         if exc.code == "ACCOUNT":
             raise
+
         # Il manifest rimane utilizzabile anche se il catalogo è assente/corrotto.
         known = Catalog()
     metadata = {r.id: r for r in known.resources}
@@ -232,8 +246,14 @@ def load_downloaded_catalog(workspace):
             course_id = course_names[name]
             parts = record["path"].split("/")
             resource = Resource(
-                key, course_id, name, parts[1] if len(parts) > 2 else "Materiali scaricati",
-                0, record.get("name") or parts[-1], record.get("kind") or "file", "",
+                key,
+                course_id,
+                name,
+                parts[1] if len(parts) > 2 else "Materiali scaricati",
+                0,
+                record.get("name") or parts[-1],
+                record.get("kind") or "file",
+                "",
                 size=record["size"],
             )
         courses.setdefault(resource.course_id, Course(resource.course_id, resource.course, ""))
@@ -246,12 +266,14 @@ def load_downloaded_catalog(workspace):
     used_courses = {r.course_id for r in resources}
     used_sections = {(r.course_id, r.section_id) for r in resources}
     catalog = Catalog(
-        [c for key, c in courses.items() if key in used_courses], resources,
+        [c for key, c in courses.items() if key in used_courses],
+        resources,
         sections=[s for s in known.sections if (s.course_id, s.id) in used_sections],
     )
     return catalog, {"downloaded": [r.id for r in resources], "missing": missing}
 
 
+# Cerca una raccolta già scaricata tra le directory note, con un limite di ricerca.
 def find_downloaded_collection(preferred, fallback):
     """Trova la raccolta locale più recente fra l'ultima scelta e le cartelle utenti."""
     from itertools import islice
@@ -260,8 +282,9 @@ def find_downloaded_collection(preferred, fallback):
     users = Path(fallback) / "utenti"
     try:
         if users.is_dir() and not users.is_symlink():
-            candidates.extend(p for p in islice(users.iterdir(), 1000)
-                              if p.name.isdigit() and p.is_dir() and not p.is_symlink())
+            for directory in islice(users.iterdir(), 1000):
+                if directory.name.isdigit() and directory.is_dir() and not directory.is_symlink():
+                    candidates.append(directory)
     except OSError:
         pass
     dated = []
@@ -281,6 +304,7 @@ def find_downloaded_collection(preferred, fallback):
     return None
 
 
+# Salva il piano recuperabile con l'account a cui appartiene.
 @monitored("state.plan_save")
 def save_pending(workspace, account, tasks):
     root = SafeRoot(workspace, create=True)
@@ -299,6 +323,7 @@ def save_pending(workspace, account, tasks):
         )
 
 
+# Ricostruisce il piano incompleto e ne controlla risorse e destinazioni.
 @monitored("state.plan_load")
 def load_pending(workspace, account):
     root = SafeRoot(workspace)
@@ -316,9 +341,11 @@ def load_pending(workspace, account):
         raise FadError("STATE", "Piano locale non valido.") from None
 
 
+# File di stato inclusi nelle operazioni di backup e ripristino.
 STATE_FILES = ("manifest.json", "settings.json", "catalog.json", "pending.json", "report.json")
 
 
+# Copia i file di stato in una directory di backup protetta.
 @monitored("state.backup")
 def backup_state(workspace):
     root = SafeRoot(workspace)
@@ -338,6 +365,7 @@ def backup_state(workspace):
         return folder
 
 
+# Controlla il backup prima di ripristinare i file di stato della raccolta.
 @monitored("state.restore")
 def restore_state(workspace, folder):
     components(folder)
@@ -391,17 +419,22 @@ def restore_state(workspace, folder):
     return folder
 
 
+# Adatta i percorsi del backup per riutilizzare la verifica del manifest esistente.
 def backup_manifest_root(backup):
+    # Adatta il backup alla lettura del manifest, usando i file nella sua radice.
     class View:
+        # Legge il file JSON richiesto all'interno della raccolta protetta.
         def json(self, path, default=None):
             return backup.json(path.removeprefix(".fad/"), default)
 
     return View()
 
 
+# Elenca i file temporanei riconosciuti che possono richiedere un recupero.
 @monitored("state.recovery_inventory")
 def recovery_inventory(workspace):
     root = SafeRoot(workspace)
+
     # Inventario soltanto: niente cancellazioni implicite di file dell'utente.
     temps, backups = [], []
     for current, directories, files in os.walk(root.root, followlinks=False):
@@ -411,9 +444,7 @@ def recovery_inventory(workspace):
                 temps.append((Path(current) / name).relative_to(root.root).as_posix())
     path = root.root / ".fad/backups"
     if path.is_dir() and not path.is_symlink():
-        backups = [
-            p.relative_to(root.root).as_posix()
-            for p in path.iterdir()
-            if p.is_dir() and not p.is_symlink()
-        ]
+        for directory in path.iterdir():
+            if directory.is_dir() and not directory.is_symlink():
+                backups.append(directory.relative_to(root.root).as_posix())
     return {"temporary_files": temps, "backups": sorted(backups)}

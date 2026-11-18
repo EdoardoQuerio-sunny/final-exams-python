@@ -1,5 +1,6 @@
 """Ripresa HTTP con ETag forte e pubblicazione atomica della copia completa."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import hashlib
 import os
 import re
@@ -9,6 +10,7 @@ from urllib.parse import urlsplit
 from .domain import FadError, identifier, stable_url
 
 
+# Riprende un file parziale solo quando i controlli HTTP confermano la stessa versione.
 def transfer(downloader, root, url, relative, old=None, expected_size=None):
     before = root.fingerprint(relative)
     if before and (not old or before != (old["size"], old["sha256"])):
@@ -19,9 +21,12 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
     if not isinstance(saved, dict):
         raise FadError("STATE", "Metadati del trasferimento parziale non validi.")
     fingerprint = root.fingerprint(partial)
-    resumable = (fingerprint and isinstance(saved.get("etag"), str) and
-                 re.fullmatch(r'"[^"\r\n]+"', saved["etag"]) and
-                 list(fingerprint) == saved.get("fingerprint"))
+    resumable = (
+        fingerprint
+        and isinstance(saved.get("etag"), str)
+        and re.fullmatch(r'"[^"\r\n]+"', saved["etag"])
+        and list(fingerprint) == saved.get("fingerprint")
+    )
     offset = fingerprint[0] if resumable else 0
     headers = {"Accept-Encoding": "identity"}
     if offset:
@@ -46,11 +51,14 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
         if "/login/" in urlsplit(response.url).path:
             raise FadError("AUTH_REQUIRED", "Sessione scaduta: accedere e ritentare.")
         if response.headers.get("Content-Encoding", "identity").lower() != "identity":
-            raise FadError("INVALID_CONTENT", "Compressione inattesa nel trasferimento riprendibile.")
+            raise FadError(
+                "INVALID_CONTENT", "Compressione inattesa nel trasferimento riprendibile."
+            )
         total = None
         if response.status_code == 206:
-            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)",
-                                response.headers.get("Content-Range", ""))
+            match = re.fullmatch(
+                r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", "")
+            )
             if not offset or not match or response.headers.get("ETag") != saved["etag"]:
                 raise FadError("INVALID_CONTENT", "Risposta Range non coerente.")
             start, end, total = map(int, match.groups())
@@ -66,12 +74,16 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
             raise FadError("INVALID_CONTENT", "Lunghezza HTTP non valida.")
         if total is None and length:
             total = int(length)
-        if total is not None and (total > downloader.limits.file_bytes or
-                                  expected_size is not None and total != expected_size):
+        if total is not None and (
+            total > downloader.limits.file_bytes
+            or expected_size is not None
+            and total != expected_size
+        ):
             raise FadError("LIMIT", "Dimensione remota non consentita o incoerente.")
         with root.parent(partial, create=True) as (fd, name):
-            handle = os.open(name, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
-                             0o600, dir_fd=fd)
+            handle = os.open(
+                name, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=fd
+            )
             with os.fdopen(handle, "r+b") as stream:
                 if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                     raise FadError("PATH", "Parziale non regolare.")
@@ -81,15 +93,19 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
                 digest = hashlib.sha256()
                 for chunk in iter(lambda: stream.read(256 * 1024), b""):
                     digest.update(chunk)
-                if offset and (os.fstat(stream.fileno()).st_size != offset or
-                               digest.hexdigest() != saved["fingerprint"][1]):
+                if offset and (
+                    os.fstat(stream.fileno()).st_size != offset
+                    or digest.hexdigest() != saved["fingerprint"][1]
+                ):
                     raise FadError("CONFLICT", "Parziale modificato durante la ripresa.")
                 stream.seek(offset)
                 size = offset
                 try:
                     for chunk in downloader.http.chunks(response):
-                        if size == 0 and ("html" in response.headers.get("Content-Type", "").lower()
-                                or chunk.lstrip().lower().startswith((b"<!doctype html", b"<html"))):
+                        if size == 0 and (
+                            "html" in response.headers.get("Content-Type", "").lower()
+                            or chunk.lstrip().lower().startswith((b"<!doctype html", b"<html"))
+                        ):
                             raise FadError("INVALID_CONTENT", "HTML inatteso nel download file.")
                         downloader.consume(len(chunk))
                         if size + len(chunk) > downloader.limits.file_bytes:
@@ -100,21 +116,39 @@ def transfer(downloader, root, url, relative, old=None, expected_size=None):
                 finally:
                     stream.flush()
                     os.fsync(stream.fileno())
-                    root.write_json(metadata, {"etag": etag,
-                                              "fingerprint": [size, digest.hexdigest()]})
-                if ((total is not None and size != total) or
-                        (expected_size is not None and size != expected_size) or
-                        (length and size - offset != int(length))):
+                    root.write_json(
+                        metadata, {"etag": etag, "fingerprint": [size, digest.hexdigest()]}
+                    )
+                if (
+                    (total is not None and size != total)
+                    or (expected_size is not None and size != expected_size)
+                    or (length and size - offset != int(length))
+                ):
                     raise FadError("INVALID_CONTENT", "Trasferimento incompleto.")
                 stream.seek(0)
-                size, actual = root.write(relative, iter(lambda: stream.read(256 * 1024), b""),
-                                          expected=before)
+                size, actual = root.write(
+                    relative, iter(lambda: stream.read(256 * 1024), b""), expected=before
+                )
+
         # Stato parziale invalidato dopo il commit; il file può essere riutilizzato come cache.
         root.write_json(metadata, {})
         try:
             root.remove(partial)
         except OSError:
             pass  # Il file completo è già pubblicato; resta solo cache non riutilizzabile.
-        return {"path": relative, "size": size, "sha256": actual,
-                "etag": etag or None, "modified": response.headers.get("Last-Modified")}, (
-                    "invariato" if before == (size, actual) else "aggiornato" if old else "scaricato")
+
+        # Lo stato finale dipende dal confronto con il file presente prima della richiesta.
+        if before == (size, actual):
+            status = "invariato"
+        elif old:
+            status = "aggiornato"
+        else:
+            status = "scaricato"
+
+        return {
+            "path": relative,
+            "size": size,
+            "sha256": actual,
+            "etag": etag or None,
+            "modified": response.headers.get("Last-Modified"),
+        }, status

@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ from fad_downloader.domain import Account, FadError, ORIGIN
 from fad_downloader.storage import SafeRoot, clean_name, components, load_manifest, render_name
 
 
+# Verifica il rifiuto dei percorsi relativi non sicuri.
 @pytest.mark.parametrize(
     "path", ["../escape", "/absolute", "C:/file", "a/../b", "a//b", "a\\b", "a/CON", "a/\x00b"]
 )
@@ -16,6 +18,7 @@ def test_invalid_relative_paths(path):
         components(path)
 
 
+# Controlla la pulizia dei nomi e i segnaposto consentiti nei modelli.
 def test_names_and_templates():
     assert clean_name("CON.txt") == "_CON.txt"
     assert len(clean_name("è" * 200).encode()) <= 160
@@ -25,10 +28,12 @@ def test_names_and_templates():
             render_name(template, {"name": "x"})
 
 
+# Verifica che una scrittura fallita conservi il file originale.
 def test_atomic_failure_preserves_original(tmp_path):
     root = SafeRoot(tmp_path)
     root.write("file.bin", [b"old"])
 
+    # Interrompe la produzione dei dati per verificare la conservazione del file originale.
     def broken():
         yield b"new partial"
         raise OSError("disk full")
@@ -39,11 +44,13 @@ def test_atomic_failure_preserves_original(tmp_path):
     assert not list(tmp_path.glob(".part-*"))
 
 
+# Controlla il rilevamento di una modifica locale avvenuta durante il trasferimento.
 def test_change_during_transfer(tmp_path):
     root = SafeRoot(tmp_path)
     root.write("file.bin", [b"old"])
     expected = root.fingerprint("file.bin")
 
+    # Modifica il file locale durante il trasferimento per verificare il controllo dei conflitti.
     def modified():
         (tmp_path / "file.bin").write_bytes(b"user edit")
         yield b"server"
@@ -53,6 +60,7 @@ def test_change_during_transfer(tmp_path):
     assert (tmp_path / "file.bin").read_bytes() == b"user edit"
 
 
+# Verifica che il blocco della raccolta impedisca una seconda scrittura concorrente.
 def test_lock_excludes_second_writer(tmp_path):
     root = SafeRoot(tmp_path)
     with root.lock():
@@ -63,6 +71,7 @@ def test_lock_excludes_second_writer(tmp_path):
         pass
 
 
+# Controlla che un collegamento simbolico non permetta di uscire dalla directory protetta.
 @pytest.mark.skipif(os.name != "posix", reason="Aperture no-follow Linux")
 def test_symlink_cannot_escape(tmp_path):
     root = SafeRoot(tmp_path / "work", create=True)
@@ -78,6 +87,7 @@ def test_symlink_cannot_escape(tmp_path):
         root.write("file", [b"bad"])
 
 
+# Verifica account proprietario e versione dello schema del manifest.
 def test_manifest_account_and_schema(tmp_path):
     root = SafeRoot(tmp_path)
     account = Account(ORIGIN, "1")
@@ -92,6 +102,7 @@ def test_manifest_account_and_schema(tmp_path):
         load_manifest(root)
 
 
+# Confronta l'impronta del file con un calcolo SHA256 indipendente.
 def test_fingerprint_independent(tmp_path):
     root = SafeRoot(tmp_path)
     size, digest = root.write(".fad/data.json", [json.dumps({"x": 1}).encode()])

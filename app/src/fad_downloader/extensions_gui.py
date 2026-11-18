@@ -1,5 +1,6 @@
 """Pannello estensioni: GUI per trasferimenti, SSO, versioni e rilascio."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import json
 from pathlib import Path
 import tkinter as tk
@@ -10,16 +11,21 @@ from .state import config_root
 from .storage import SafeRoot
 
 
+# Legge le opzioni selezionate per download paralleli, ripresa e versioni.
 def options():
     path = config_root()
     result = SafeRoot(path).json("extensions.json", {}) if path.exists() else {}
     workers = result.get("workers", 3)
     if type(workers) is not int or not 1 <= workers <= 8:
         raise FadError("CONFIG", "Parallelismo salvato non valido.")
-    return {"workers": workers, "resume_files": bool(result.get("resume_files", True)),
-            "keep_versions": bool(result.get("keep_versions", True))}
+    return {
+        "workers": workers,
+        "resume_files": bool(result.get("resume_files", True)),
+        "keep_versions": bool(result.get("keep_versions", True)),
+    }
 
 
+# Costruisce la finestra delle estensioni e collega i pulsanti ai servizi.
 def show(app):
     if app.future and not app.future.done():
         app.status.set("Attendi il completamento dell'operazione corrente.")
@@ -30,25 +36,31 @@ def show(app):
     notebook = ttk.Notebook(dialog)
     notebook.pack(fill="both", expand=True, padx=12, pady=12)
 
+    # Crea una scheda nella finestra delle estensioni.
     def tab(title):
         frame = ttk.Frame(notebook, padding=16)
         notebook.add(frame, text=title)
         return frame
 
+    # Aggiunge un testo informativo alla scheda indicata.
     def label(frame, text):
         ttk.Label(frame, text=text, wraplength=740, justify="left").pack(anchor="w", pady=6)
 
+    # Collega il pulsante al controllo degli errori della finestra.
     def button(frame, text, action):
+        # Converte gli errori dell'operazione in messaggi nella finestra.
         def safe():
             try:
                 action()
             except (FadError, OSError, ValueError) as exc:
                 messagebox.showerror("Operazione non disponibile", str(exc), parent=dialog)
+
         ttk.Button(frame, text=text, command=safe).pack(anchor="w", pady=5)
 
     output = tk.Text(dialog, height=9, wrap="word", state="disabled")
     output.pack(fill="x", padx=12, pady=8)
 
+    # Mostra il risultato dell'operazione nel riquadro dei messaggi.
     def display(value):
         if not dialog.winfo_exists():
             return
@@ -62,57 +74,86 @@ def show(app):
     workers = tk.IntVar(value=values["workers"])
     resume = tk.BooleanVar(value=values["resume_files"])
     history = tk.BooleanVar(value=values["keep_versions"])
-    label(transfers, "Download simultanei (1–8). Le impostazioni si applicano alle nuove operazioni.")
+    label(
+        transfers, "Download simultanei (1–8). Le impostazioni si applicano alle nuove operazioni."
+    )
     ttk.Spinbox(transfers, from_=1, to=8, textvariable=workers, width=6).pack(anchor="w")
-    ttk.Checkbutton(transfers, text="Riprendi file interrotti quando il server espone un ETag forte",
-                    variable=resume).pack(anchor="w", pady=8)
-    ttk.Checkbutton(transfers, text="Conserva tutte le versioni locali (nessuna scadenza automatica)",
-                    variable=history).pack(anchor="w", pady=8)
+    ttk.Checkbutton(
+        transfers,
+        text="Riprendi file interrotti quando il server espone un ETag forte",
+        variable=resume,
+    ).pack(anchor="w", pady=8)
+    ttk.Checkbutton(
+        transfers,
+        text="Conserva tutte le versioni locali (nessuna scadenza automatica)",
+        variable=history,
+    ).pack(anchor="w", pady=8)
 
+    # Memorizza le opzioni delle estensioni scelte dall'utente.
     def save():
-        data = {"workers": workers.get(), "resume_files": resume.get(), "keep_versions": history.get()}
+        data = {
+            "workers": workers.get(),
+            "resume_files": resume.get(),
+            "keep_versions": history.get(),
+        }
         if not 1 <= data["workers"] <= 8:
             raise FadError("CONFIG", "Scegli da 1 a 8 download.")
         root = SafeRoot(config_root(), create=True)
         with root.lock():
             root.write_json("extensions.json", data)
         display({"saved": data})
+
     button(transfers, "Salva opzioni download", save)
-    label(transfers, "Lo storico conserva file e allegati deduplicati. Occupa spazio senza un limite automatico.")
+    label(
+        transfers,
+        "Lo storico conserva file e allegati deduplicati. Occupa spazio senza un limite automatico.",
+    )
 
     versions = tab("Versioni")
-    label(versions, "Seleziona una risorsa nella finestra principale, poi mostra o ripristina una versione.")
+    label(
+        versions,
+        "Seleziona una risorsa nella finestra principale, poi mostra o ripristina una versione.",
+    )
 
+    # Ricava la risorsa selezionata, chiedendo una selezione quando manca.
     def resource():
         selected = app.selected()
         if len(selected) != 1:
             raise FadError("CONFIG", "Seleziona una sola risorsa nella finestra principale.")
         return selected[0]
 
+    # Mostra le versioni conservate della risorsa selezionata.
     def list_history():
         from .versions import list_versions
 
         rid, workspace = resource().id, Path(app.workspace.get())
         app.start(lambda: list_versions(workspace, rid), display)
 
+    # Ripristina la versione indicata e ne mostra l'esito.
     def restore():
         from .versions import restore_version
 
         rid, workspace, account = resource().id, Path(app.workspace.get()), app.account
-        number = simpledialog.askinteger("Versione", "Numero della versione (a partire da 1)",
-                                         minvalue=1, parent=dialog)
+        number = simpledialog.askinteger(
+            "Versione", "Numero della versione (a partire da 1)", minvalue=1, parent=dialog
+        )
         if number:
             app.start(lambda: restore_version(workspace, account, rid, number), display)
+
     button(versions, "Mostra versioni", list_history)
     button(versions, "Ripristina come copia separata", restore)
 
     moodle = tab("Moodle / SSO")
-    label(moodle, "SSO/MFA si svolge nel browser. Importa solo il cookie MoodleSession esportato in JSON "
-          "(name, value, domain, secure). Il file contiene un segreto: proteggilo e rimuovilo dopo l'importazione.")
+    label(
+        moodle,
+        "SSO/MFA si svolge nel browser. Importa solo il cookie MoodleSession esportato in JSON "
+        "(name, value, domain, secure). Il file contiene un segreto: proteggilo e rimuovilo dopo l'importazione.",
+    )
     from .sso import open_login
 
     button(moodle, "Apri login nel browser", open_login)
 
+    # Legge il file della sessione browser e avvia la verifica dell'account.
     def import_browser():
         from .sso import import_session
         from .network import HttpClient
@@ -123,6 +164,7 @@ def show(app):
             return
         client = HttpClient(app.cancel, app.limits)
 
+        # Verifica la sessione nel thread di lavoro e chiude il client in caso di errore.
         def work():
             try:
                 return import_session(client, path)
@@ -130,6 +172,7 @@ def show(app):
                 client.close()
                 raise
 
+        # Aggiorna l'interfaccia con l'account SSO verificato.
         def connected(account):
             if app.client:
                 app.client.close()
@@ -140,27 +183,49 @@ def show(app):
             app.sso_session = True
             app.logged_in((account, "SSO"))
             display({"session_imported": True})
+
         app.start(work, connected)
+
     button(moodle, "Importa sessione browser", import_browser)
     updates = tab("Aggiornamenti")
     from .updates import DEFAULT_REPOSITORY, Updater
 
     repository = tk.StringVar(value=DEFAULT_REPOSITORY)
-    label(updates, "Repository GitHub Releases. La wheel deve includere un digest SHA256 pubblicato da GitHub. "
-          "L'installazione viene preparata separatamente e si attiva al prossimo avvio tramite fad-launch.")
+    label(
+        updates,
+        "Repository GitHub Releases. La wheel deve includere un digest SHA256 pubblicato da GitHub. "
+        "L'installazione viene preparata separatamente e si attiva al prossimo avvio tramite fad-launch.",
+    )
     ttk.Entry(updates, textvariable=repository, width=55).pack(anchor="w")
-    button(updates, "Controlla release", lambda: app.start(Updater(repository=repository.get()).check, display))
-    button(updates, "Prepara aggiornamento verificato", lambda: app.start(
-        Updater(repository=repository.get()).stage, display))
+    button(
+        updates,
+        "Controlla release",
+        lambda: app.start(Updater(repository=repository.get()).check, display),
+    )
+    button(
+        updates,
+        "Prepara aggiornamento verificato",
+        lambda: app.start(Updater(repository=repository.get()).stage, display),
+    )
     button(updates, "Torna alla versione precedente", lambda: display(Updater().rollback()))
-    button(updates, "Abilita aggiornamenti automatici in fad-launch", lambda: display(
-        Updater(repository=repository.get()).automatic(True)))
-    button(updates, "Disabilita aggiornamenti automatici", lambda: display(Updater().automatic(False)))
+    button(
+        updates,
+        "Abilita aggiornamenti automatici in fad-launch",
+        lambda: display(Updater(repository=repository.get()).automatic(True)),
+    )
+    button(
+        updates, "Disabilita aggiornamenti automatici", lambda: display(Updater().automatic(False))
+    )
 
+    # Chiude il pannello quando le operazioni in background sono terminate.
     def close():
         if app.future and not app.future.done():
-            messagebox.showinfo("Operazione in corso", "Attendi o annulla l'operazione dalla finestra principale.",
-                                parent=dialog)
+            messagebox.showinfo(
+                "Operazione in corso",
+                "Attendi o annulla l'operazione dalla finestra principale.",
+                parent=dialog,
+            )
             return
         dialog.destroy()
+
     dialog.protocol("WM_DELETE_WINDOW", close)

@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 from dataclasses import replace
 
 import pytest
@@ -11,10 +12,12 @@ from fad_downloader.services import Downloader, plan
 from fad_downloader.storage import SafeRoot
 
 
+# Estrae il testo delle pagine PDF per verificare il contenuto del report.
 def text(path):
     return "\n".join(page.extract_text() for page in PdfReader(path).pages)
 
 
+# Controlla che il PDF includa soltanto i download dell'utente autenticato.
 def test_pdf_includes_only_authenticated_users_downloads(tmp_path):
     archive = Archive(tmp_path / "archive.sqlite3")
     archive.register("alice", "AlicePassword!")
@@ -34,6 +37,7 @@ def test_pdf_includes_only_authenticated_users_downloads(tmp_path):
     assert "AlicePassword!" not in text(tmp_path / "alice.pdf")
 
 
+# Verifica impaginazione, pulizia del testo e protezione dei PDF già esistenti.
 def test_pdf_pagination_escape_and_no_overwrite(tmp_path):
     archive = Archive(tmp_path / "archive.sqlite3", demo=True)
     session = archive.demo_session()
@@ -57,6 +61,7 @@ def test_pdf_pagination_escape_and_no_overwrite(tmp_path):
     assert (tmp_path / "report.pdf").read_bytes() == original
 
 
+# Controlla che una sessione revocata impedisca l'esportazione del report.
 def test_revoked_user_session_cannot_generate_report(tmp_path):
     archive = Archive(tmp_path / "demo.sqlite3", demo=True)
     session = archive.demo_session()

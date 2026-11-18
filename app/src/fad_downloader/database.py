@@ -1,5 +1,6 @@
 """SQLite: utenti applicativi, download e contenuti BLOB a blocchi di 1 MiB."""
 
+# Importa le librerie e i componenti necessari al modulo.
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -18,6 +19,7 @@ from .domain import Catalog, Course, FadError, Resource, check_cancel
 from .observability import event, monitored
 from .storage import SafeRoot
 
+# Definisce tabelle, relazioni e indici creati per un nuovo archivio SQLite.
 SCHEMA = """
 BEGIN IMMEDIATE;
 CREATE TABLE users (
@@ -50,6 +52,7 @@ COMMIT;
 """
 
 
+# Conserva l'identità DB e il token necessario a verificare la sessione.
 @dataclass(frozen=True)
 class UserSession:
     user_id: int
@@ -57,10 +60,12 @@ class UserSession:
     token: str = field(repr=False)
 
 
+# Usa l'ora UTC per confrontare le date anche tra computer diversi.
 def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+# Sceglie il database di progetto oppure la directory configurata dall'utente.
 def default_database_path(demo=False):
     configured = os.environ.get("FAD_DATABASE_DIR")
     if configured:
@@ -72,7 +77,9 @@ def default_database_path(demo=False):
     return directory / ("demo.sqlite3" if demo else "archive.sqlite3")
 
 
+# Gestisce utenti, sessioni e contenuti dei download nel database SQLite.
 class Archive:
+    # Apre l'archivio e controlla schema, identità e separazione della modalità demo.
     def __init__(self, path=None, demo=False):
         self.path = (Path(path) if path is not None else default_database_path(demo)).absolute()
         SafeRoot(self.path.parent, create=True)
@@ -107,6 +114,7 @@ class Archive:
             db.execute("PRAGMA journal_mode=WAL")
         event("db.ready", demo=demo)
 
+    # Conferma la transazione riuscita e annulla le modifiche in caso di errore.
     @contextmanager
     def connect(self):
         db = None
@@ -116,6 +124,8 @@ class Archive:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA busy_timeout=5000")
             try:
+                # contextmanager presta la connessione al blocco with chiamante.
+                # Il codice riprende da qui quando quel blocco termina.
                 yield db
                 db.commit()
             finally:
@@ -129,16 +139,19 @@ class Archive:
             if db:
                 db.close()
 
+    # Deriva un'impronta con scrypt e sale, senza conservare la password originale.
     @staticmethod
     def _password(password, salt):
         return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
 
+    # Valida le credenziali e registra un utente con una password protetta.
     @monitored("db.user_register")
     def register(self, username, password):
         username = username.strip().casefold()
         if not re.fullmatch(r"[a-z0-9_.-]{3,40}", username):
             raise FadError(
-                "USER", "Nome utente DB non valido: usa 3-40 lettere a-z, numeri o . _ -, senza spazi né accenti."
+                "USER",
+                "Nome utente DB non valido: usa 3-40 lettere a-z, numeri o . _ -, senza spazi né accenti.",
             )
         if not 8 <= len(password) <= 1024:
             raise FadError("USER", "Password DB non valida: deve contenere da 8 a 1024 caratteri.")
@@ -153,6 +166,7 @@ class Archive:
             if inserted.rowcount == 0:
                 raise FadError("USER", "Nome utente DB già utilizzato.")
 
+    # Confronta la password derivata e crea una sessione con scadenza.
     @monitored("db.user_login")
     def login(self, username, password):
         username = username.strip().casefold()
@@ -176,6 +190,7 @@ class Archive:
             )
             return UserSession(user["id"], user["username"], token)
 
+    # Legge i metadati degli ultimi download, evitando di caricare i contenuti BLOB.
     def downloaded_catalog(self, session=None):
         """Metadati dei materiali archiviati per la vista iniziale."""
         with self.connect() as db:
@@ -194,12 +209,21 @@ class Archive:
             if name not in courses:
                 courses[name] = Course(len(courses) + 1, name, "")
             course = courses[name]
-            resources.append(Resource(
-                row["resource_id"], course.id, course.name, "Archivio DB", 0,
-                row["name"], row["kind"], "",
-            ))
+            resources.append(
+                Resource(
+                    row["resource_id"],
+                    course.id,
+                    course.name,
+                    "Archivio DB",
+                    0,
+                    row["name"],
+                    row["kind"],
+                    "",
+                )
+            )
         return Catalog(list(courses.values()), resources)
 
+    # Verifica il token e ricava l'utente autorizzato a leggere l'archivio.
     def _user(self, db, session):
         if not isinstance(session, UserSession):
             raise FadError("AUTH_REQUIRED", "Accedere come utente DB.")
@@ -211,6 +235,7 @@ class Archive:
             raise FadError("AUTH_REQUIRED", "Sessione utente DB scaduta: accedere nuovamente.")
         return row["id"]
 
+    # Revoca la sessione eliminando il token registrato nel database.
     def logout(self, session):
         if session:
             with self.connect() as db:
@@ -220,10 +245,12 @@ class Archive:
                 )
             event("db.user_logout")
 
+    # Restituisce l'identificativo dell'utente dopo il controllo della sessione.
     def validate_session(self, session):
         with self.connect() as db:
             return self._user(db, session)
 
+    # Prepara un utente di prova esclusivamente nel database demo.
     def demo_session(self):
         """Due utenti ordinari, soltanto nel database demo separato."""
         if not self.is_demo:
@@ -238,6 +265,7 @@ class Archive:
                 self.register(username, password)
         return self.login("studente1", "DemoStudente1!")
 
+    # Registra l'inizio del download per l'utente autenticato.
     def start_run(self, session, account):
         account_key = account if isinstance(account, str) else account.key
         if self.is_demo:
@@ -258,10 +286,12 @@ class Archive:
             )
             return run_id
 
+    # Controlla che l'esecuzione appartenga all'utente corrente.
     def _run(self, db, uid, run_id):
         if not db.execute("SELECT 1 FROM runs WHERE id=? AND user_id=?", (run_id, uid)).fetchone():
             raise FadError("USER", "Download non appartenente all'utente DB.")
 
+    # Archivia risorsa e allegati nella stessa transazione, con dati suddivisi in blocchi.
     @monitored("db.archive_resource")
     def record(self, session, run_id, resource, result, root, record=None, cancel=None):
         with self.connect() as db:
@@ -330,6 +360,7 @@ class Archive:
                 files=(1 + len(record.get("assets", []))) if record else 0,
             )
 
+    # Registra la conclusione del download e l'eventuale risultato parziale.
     def finish_run(self, session, run_id, partial):
         with self.connect() as db:
             uid = self._user(db, session)
@@ -339,6 +370,7 @@ class Archive:
                 (now(), bool(partial), run_id, uid),
             )
 
+    # Importa i file di una raccolta locale nell'archivio dell'utente.
     @monitored("db.import_workspace")
     def import_workspace(self, session, workspace):
         from .domain import Resource, Result
@@ -387,27 +419,40 @@ class Archive:
             root.write_json(".fad/manifest.json", manifest)
         return {"imported": imported, "failed": failed, "db_run_id": run_id}
 
+    # Legge lo storico dei download dell'utente autenticato.
     @monitored("db.history")
     def history(self, session):
         with self.connect() as db:
             uid = self._user(db, session)
             rows = db.execute(
-                "SELECT d.*,r.created,r.finished,r.partial,COUNT(f.object_id) file_count,COALESCE(SUM(o.size),0) size FROM downloads d JOIN runs r ON r.id=d.run_id LEFT JOIN download_files f ON f.download_id=d.id LEFT JOIN objects o ON o.id=f.object_id AND o.user_id=d.user_id WHERE d.user_id=? GROUP BY d.id ORDER BY d.id DESC",
+                (
+                    "SELECT d.*,r.created,r.finished,r.partial,COUNT(f.object_id) "
+                    "file_count,COALESCE(SUM(o.size),0) size FROM downloads d JOIN runs r ON r.id=d.run_id "
+                    "LEFT JOIN download_files f ON f.download_id=d.id LEFT JOIN objects o ON o.id=f.object_id"
+                    " AND o.user_id=d.user_id WHERE d.user_id=? GROUP BY d.id ORDER BY d.id DESC"
+                ),
                 (uid,),
             ).fetchall()
             return [dict(r) for r in rows]
 
+    # Elenca i file archiviati per un download appartenente all'utente.
     def files(self, session, download_id):
         with self.connect() as db:
             uid = self._user(db, session)
-            return [
-                dict(r)
-                for r in db.execute(
-                    "SELECT f.object_id,f.relative_path,f.is_primary,o.size,o.sha256 FROM download_files f JOIN downloads d ON d.id=f.download_id JOIN objects o ON o.id=f.object_id AND o.user_id=d.user_id WHERE d.id=? AND d.user_id=? ORDER BY f.is_primary DESC",
-                    (download_id, uid),
-                )
-            ]
+            rows = db.execute(
+                (
+                    "SELECT f.object_id,f.relative_path,f.is_primary,o.size,o.sha256 FROM download_files f "
+                    "JOIN downloads d ON d.id=f.download_id JOIN objects o ON o.id=f.object_id AND "
+                    "o.user_id=d.user_id WHERE d.id=? AND d.user_id=? ORDER BY f.is_primary DESC"
+                ),
+                (download_id, uid),
+            )
+            files = []
+            for row in rows:
+                files.append(dict(row))
+            return files
 
+    # Ripristina i file dopo averne verificato dimensioni e impronta SHA256.
     @monitored("db.restore_object")
     def restore(self, session, object_id, destination):
         destination = Path(destination).absolute()
@@ -420,6 +465,7 @@ class Archive:
             if not item:
                 raise FadError("USER", "Oggetto non disponibile per questo utente DB.")
 
+            # Ricostruisce il file leggendo i blocchi BLOB nell'ordine originale.
             def chunks():
                 digest, size = hashlib.sha256(), 0
                 for row in db.execute(

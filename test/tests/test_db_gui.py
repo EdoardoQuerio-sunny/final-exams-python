@@ -1,8 +1,10 @@
+# Importa le librerie e i componenti necessari al modulo.
 import time
 
 import pytest
 
 
+# Prova dalla GUI registrazione, cambio utente e uscita dal database.
 @pytest.mark.gui
 def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
     import tkinter as tk
@@ -19,6 +21,7 @@ def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
     window.withdraw()
     app = App(window, env_file=tmp_path / ".env", database=tmp_path / "archive.sqlite3")
 
+    # Elabora gli eventi Tkinter in attesa della conclusione del lavoro in background.
     def drain():
         deadline = time.monotonic() + 10
         while app.future and time.monotonic() < deadline:
@@ -26,12 +29,16 @@ def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
             time.sleep(0.01)
         assert app.future is None
 
+    # Compila il modulo DB simulando l'inserimento dell'utente.
     def form():
         dialog = app.db_login_dialog
         body = next(w for w in dialog.winfo_children() if isinstance(w, ttk.Frame))
         entries = [w for w in body.winfo_children() if isinstance(w, ttk.Entry)]
-        submit = next(w for w in body.winfo_children()
-                      if isinstance(w, ttk.Button) and w.cget("text") in {"Accedi", "Registrati"})
+        submit = next(
+            w
+            for w in body.winfo_children()
+            if isinstance(w, ttk.Button) and w.cget("text") in {"Accedi", "Registrati"}
+        )
         return dialog, body, entries, submit
 
     try:
@@ -56,7 +63,10 @@ def test_register_switch_and_logout_database_users(tmp_path, monkeypatch):
         drain()
         assert app.db_session is None
         assert app.db_login_button.cget("text") == "Accedi DB"
-        assert app.section_buttons["Utenti database SQLite"].cget("text") == "Utenti database SQLite"
+        assert (
+            app.section_buttons["Utenti database SQLite"].cget("text") == "Utenti database SQLite"
+        )
+
         # Un accesso rifiutato mantiene visibili modulo ed errore, permettendo il retry.
         app.db_login()
         dialog, body, entries, submit = form()

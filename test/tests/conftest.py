@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 import socket
 from pathlib import Path
 import uuid
@@ -5,6 +6,7 @@ import uuid
 import pytest
 
 
+# Sposta i file temporanei delle prove sotto test/artifacts con una directory distinta.
 def pytest_configure(config):
     if config.option.basetemp is None:
         artifacts = Path(__file__).resolve().parents[1] / "artifacts"
@@ -12,6 +14,7 @@ def pytest_configure(config):
         config.option.basetemp = str(artifacts / ("pytest-" + uuid.uuid4().hex[:12]))
 
 
+# Isola preferenze, credenziali e database per non usare i dati personali durante le prove.
 @pytest.fixture(autouse=True)
 def isolated_preferences(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -27,8 +30,10 @@ def isolated_preferences(tmp_path, monkeypatch):
     configure(enabled=False)
 
 
+# Blocca le connessioni esterne per mantenere le prove ripetibili e locali.
 @pytest.fixture(autouse=True)
 def no_external_network(monkeypatch):
+    # Segnala come errore una connessione esterna tentata durante la prova.
     def blocked(*args, **kwargs):
         raise AssertionError("Rete reale vietata nei test automatici")
 

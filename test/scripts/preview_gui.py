@@ -1,14 +1,17 @@
 """Cattura locale facoltativa della demo per la verifica visiva su Windows."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import tkinter as tk
 from pathlib import Path
 from PIL import ImageGrab
 from fad_downloader.gui import App
 
+# Apre la finestra demo da usare per la cattura locale.
 window = tk.Tk()
 app = App(window, demo=True)
 
 
+# Salva un'immagine della finestra demo e conclude l'anteprima.
 def capture():
     window.update_idletasks()
     x, y = window.winfo_rootx(), window.winfo_rooty()
@@ -27,5 +30,6 @@ def capture():
         window.destroy()
 
 
+# Attende il disegno della finestra prima di salvare la cattura.
 window.after(1500, capture)
 window.mainloop()

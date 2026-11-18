@@ -1,5 +1,6 @@
 """SSO delegato al browser e riuso esplicito della sola sessione Moodle."""
 
+# Importa le librerie e i componenti necessari al modulo.
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,12 @@ from .domain import Account, FadError, ORIGIN
 from .moodle import soup_document
 
 
+# Apre il sito FAD nel browser per l'accesso con il provider dell'utente.
 def open_login():
     return webbrowser.open(ORIGIN + "/login/index.php", new=2)
 
 
+# Controlla i cookie importati e verifica l'account sulla FAD.
 def import_session(http, cookie_file):
     path = Path(cookie_file)
     if path.is_symlink() or path.stat().st_size > 64 * 1024:
@@ -31,13 +34,19 @@ def import_session(http, cookie_file):
         if len(selected) != 1:
             raise ValueError
         cookie = selected[0]
-        if (cookie.get("domain", "").lstrip(".") != host or cookie.get("secure") is not True
-                or not isinstance(cookie.get("value"), str) or not cookie["value"]
-                or any(c in cookie["value"] for c in "\r\n;")
-                or cookie.get("expirationDate", time.time() + 60) <= time.time()):
+        if (
+            cookie.get("domain", "").lstrip(".") != host
+            or cookie.get("secure") is not True
+            or not isinstance(cookie.get("value"), str)
+            or not cookie["value"]
+            or any(c in cookie["value"] for c in "\r\n;")
+            or cookie.get("expirationDate", time.time() + 60) <= time.time()
+        ):
             raise ValueError
     except (ValueError, TypeError, KeyError, UnicodeError):
-        raise FadError("AUTH_REQUIRED", "Esportazione JSON della sessione Moodle non valida.") from None
+        raise FadError(
+            "AUTH_REQUIRED", "Esportazione JSON della sessione Moodle non valida."
+        ) from None
     http.session.cookies.clear()
     http.session.cookies.set("MoodleSession", cookie["value"], domain=host, path="/", secure=True)
     try:
@@ -60,7 +69,9 @@ def import_session(http, cookie_file):
         raise
 
 
+# Restituisce la struttura del file previsto per importare una sessione browser.
 def session_cookie_template():
     """Schema per l'esportazione dal browser, nessun segreto precompilato."""
-    return [{"name": "MoodleSession", "value": "", "domain": urlsplit(ORIGIN).hostname,
-             "secure": True}]
+    return [
+        {"name": "MoodleSession", "value": "", "domain": urlsplit(ORIGIN).hostname, "secure": True}
+    ]

@@ -1,3 +1,4 @@
+# Importa le librerie e i componenti necessari al modulo.
 import json
 import logging
 import os
@@ -10,10 +11,12 @@ from fad_downloader.domain import FadError
 from fad_downloader.observability import configure, event, failure, logger, route_name, span
 
 
+# Legge le righe JSON del log per verificare gli eventi registrati.
 def read_events(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+# Controlla che log e messaggi liberi non espongano segreti o payload autenticati.
 def test_log_rejects_secrets_payloads_and_unstructured_messages(tmp_path):
     path = configure("DEBUG", tmp_path)
     event(
@@ -47,6 +50,7 @@ def test_log_rejects_secrets_payloads_and_unstructured_messages(tmp_path):
     assert events[-1]["frames"]
 
 
+# Verifica correlazione degli eventi e codice di errore dell'operazione monitorata.
 def test_span_correlation_and_error_code(tmp_path):
     path = configure("DEBUG", tmp_path)
     with pytest.raises(FadError):
@@ -59,6 +63,7 @@ def test_span_correlation_and_error_code(tmp_path):
     assert "PRIVATE_MESSAGE" not in path.read_text()
 
 
+# Controlla rotazione dei log e permessi riservati all'utente.
 def test_rotation_and_private_permissions(tmp_path):
     path = configure("DEBUG", tmp_path, max_bytes=600, backups=2)
     for _ in range(40):
@@ -70,6 +75,7 @@ def test_rotation_and_private_permissions(tmp_path):
     assert all(read_events(p) for p in tmp_path.iterdir())
 
 
+# Verifica che il log disabilitato non crei directory.
 def test_disabled_logging_does_not_create_directory(tmp_path):
     path = tmp_path / "logs"
     assert configure(directory=path, enabled=False) is None
@@ -77,6 +83,7 @@ def test_disabled_logging_does_not_create_directory(tmp_path):
     assert not path.exists()
 
 
+# Controlla la presenza degli eventi di download e verifica eseguiti dal terminale.
 def test_cli_logging_covers_download_and_verify(tmp_path, capsys):
     workspace, logs = tmp_path / "workspace", tmp_path / "logs"
     assert (
@@ -112,6 +119,7 @@ def test_cli_logging_covers_download_and_verify(tmp_path, capsys):
     assert "integrity.result" in {e["event"] for e in read_events(path)}
 
 
+# Verifica filtro debug e configurazione ripetuta senza duplicare i gestori del log.
 def test_debug_filter_and_logger_configuration_is_idempotent(tmp_path):
     path = configure("INFO", tmp_path)
     configure("INFO", tmp_path)
