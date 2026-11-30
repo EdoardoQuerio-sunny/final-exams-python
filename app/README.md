@@ -14,6 +14,11 @@ documenta le alternative scelte. Le nuove operazioni di scrittura sono provate c
 servizi simulati: nessuna consegna reale è stata inviata durante lo sviluppo.
 
 ## Avvio nel repository su Windows
+Selezione ambiente 
+
+Set-Location 'C:\Users\edo\Desktop\ITS\final-exams-python'
+python -m venv .\app\.venv-verifica
+& .\app\.venv-verifica\Scripts\python.exe -m pip install -e .\app
 
 ```powershell
 & "./app/.venv-verifica/Scripts/python.exe" -m fad_downloader --demo
