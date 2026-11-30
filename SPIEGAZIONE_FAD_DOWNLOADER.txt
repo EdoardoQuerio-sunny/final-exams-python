@@ -1,0 +1,306 @@
+FAD DOWNLOADER — SPIEGAZIONE DEI FILE
+
+Il pacchetto app/src/fad_downloader permette di collegarsi alla piattaforma
+FAD di ITS ICT Piemonte, individuare i materiali dei corsi e salvarli per
+consultarli offline. Comprende un'interfaccia grafica Tkinter, comandi da
+terminale, un archivio SQLite e strumenti di verifica e recupero.
+
+Il pacchetto contiene 25 file Python: 7.444 righe totali, di cui 645 vuote
+e 454 di soli commenti con #. Le restanti 6.345 comprendono anche docstring
+e stringhe multilinea, quindi non sono tutte istruzioni eseguibili.
+
+1. __init__.py — Identità del pacchetto
+
+Contiene __version__ = "0.3.0", usata da terminale, interfaccia grafica e
+sistema di aggiornamento. Importare il pacchetto non apre finestre e non
+avvia connessioni di rete.
+
+2. __main__.py — Punto di ingresso
+
+Permette di avviare il programma con python -m fad_downloader.
+Importa main() da cli.py e la esegue. Il valore restituito diventa il codice
+di uscita del processo attraverso SystemExit.
+
+3. cli.py — Interfaccia da terminale
+
+Interpreta gli argomenti con argparse e collega ogni comando ai servizi.
+parser() definisce comandi e opzioni; main() prepara i log e avvia il lavoro;
+_select_resources() filtra le risorse; _execute() coordina l'operazione.
+
+Gestisce scansione, pianificazione, download, verifica, catalogo, report,
+backup, ripristino, utenti DB, storico, importazione di raccolte esistenti,
+esportazione PDF e recupero dei BLOB. Supporta demo offline, credenziali da
+.env, sessioni SSO e operazioni non interattive.
+Senza un sottocomando apre l'interfaccia grafica.
+
+4. gui.py — Interfaccia grafica principale
+
+Contiene la classe App e la funzione launch(). Costruisce la finestra Tkinter
+e gestisce accesso FAD, corsi, sezioni, ricerca, filtri e selezione delle risorse.
+Permette di scegliere le cartelle, visualizzare il piano, scaricare, annullare,
+ritentare e verificare i file. Offre accesso alle raccolte locali, all'indice
+HTML, ai backup, allo storico DB e ai report PDF.
+
+Le operazioni lente passano a un thread di lavoro. Una coda trasferisce i
+messaggi al thread principale, che aggiorna i widget senza bloccare la finestra.
+Tiene separate la sessione FAD e la sessione dell'utente del database.
+
+5. theme.py — Aspetto dell'interfaccia
+
+Definisce colori, caratteri e stili dei widget. apply_theme() configura il
+tema della finestra e dei componenti ttk; style_text() configura i riquadri
+di testo. Riguarda l'aspetto, mentre le operazioni sono gestite altrove.
+
+6. extensions_gui.py — Pannello delle funzioni aggiuntive
+
+Costruisce una finestra a schede per configurare da 1 a 8 download simultanei,
+abilitare la ripresa dei file e conservare le versioni precedenti.
+Permette inoltre di consultare e ripristinare versioni, aprire il login nel
+browser, importare una sessione SSO e gestire aggiornamenti e rollback.
+options() legge le preferenze da extensions.json; show(app) crea il pannello.
+
+7. extensions_cli.py — Comandi aggiuntivi
+
+Aggiunge i comandi versions, version-restore, update-check, update-install,
+update-rollback, update-auto e sso-login. add_commands() li registra nel
+parser; execute() richiama i servizi e stampa il risultato in JSON.
+
+8. domain.py — Modelli e regole condivise
+
+Definisce le strutture dati utilizzate dagli altri moduli:
+- Account: identità dell'utente FAD.
+- Course: corso.
+- Section: sezione di un corso.
+- Resource: file o attività Moodle.
+- Catalog: insieme di corsi, sezioni, risorse e avvisi.
+- Task: risorsa associata alla destinazione locale.
+- Result: esito di un'operazione.
+- Naming: modelli per i nomi delle cartelle.
+- Limits: limiti di dimensione, tempo e numero di pagine.
+
+Contiene FadError, con codice e messaggio controllati, e check_cancel(), che
+interrompe il lavoro su richiesta. stable_url() elimina alcuni parametri
+temporanei; identifier() genera un identificativo SHA256; course_display_name()
+pulisce i nomi dei corsi, rimuovendo anche uno specifico codice classe.
+Fissa l'origine FAD e i tipi supportati: file, page, book e quiz_review.
+
+9. network.py — Comunicazione HTTP controllata
+
+Contiene HttpClient, che gestisce sessione HTTP, cookie, richieste, redirect,
+lettura a blocchi, limiti e annullamento. clone() crea client separati per
+le operazioni parallele; document() recupera un documento; chunks() legge
+progressivamente una risposta.
+
+Valida sito, percorsi, parametri e metodi HTTP. Ammette solo determinate
+chiamate AJAX di lettura e verifica gli indirizzi IP per impedire connessioni
+verso indirizzi privati o locali. PublicAdapter e le classi associate
+implementano i controlli delle connessioni HTTPS.
+
+10. moodle.py — Lettura e interpretazione della piattaforma
+
+Contiene Moodle, che esegue login e logout e costruisce il catalogo delle
+risorse. Recupera corsi, sezioni e attività attraverso chiamate AJAX di lettura
+e analisi HTML con BeautifulSoup. Gestisce anche le sezioni dinamiche del
+tema Snap.
+
+Espande cartelle e risorse nei singoli allegati, cerca gli allegati dei compiti
+e individua i tentativi di quiz completati e revisionabili. Mantiene i metadati
+delle risorse, comprese sezioni e sottocartelle. scan() coordina la scansione.
+Non svolge quiz e non avvia nuovi tentativi.
+
+11. moodle_api.py — API ufficiali con token
+
+Contiene MoodleAPI, un client separato dal login con cookie e dall'analisi HTML.
+Verifica il token, l'identità dell'account e le funzioni abilitate dal server.
+call() esegue chiamate ammesse; flatten() converte strutture annidate nel
+formato di parametri richiesto dalle API Moodle.
+
+UploadPlan descrive i file preparati per una consegna, con dimensioni e impronte.
+prepare_upload() verifica compito e file; upload() può caricare i file e,
+quando richiesto, inviare la consegna per la valutazione. Le scritture
+richiedono una conferma esplicita.
+Nel pacchetto attuale questo client non risulta collegato alla CLI o alla GUI:
+è un componente disponibile separatamente dal flusso principale.
+
+12. services.py — Pianificazione e coordinamento dei download
+
+È il centro della logica condivisa da interfaccia grafica e terminale.
+plan() stabilisce le destinazioni usando corsi, sezioni, categorie e attività.
+Applica i modelli dei nomi e le associazioni personalizzate delle cartelle,
+mantenendo i percorsi già registrati. save_settings() e load_settings()
+gestiscono la configurazione della raccolta.
+
+Downloader esegue i trasferimenti, anche paralleli, coordina le esportazioni,
+controlla il budget totale dei byte e protegge le modifiche locali. Aggiorna
+manifest, report e piano delle operazioni incomplete. Quando configurato,
+registra i risultati e i contenuti nell'archivio DB. Può conservare le versioni
+precedenti prima di sostituire i contenuti.
+
+verify() controlla i file; compare_catalog() confronta catalogo e raccolta;
+alternate_tasks() prepara copie alternative per i conflitti; index_html()
+genera l'indice locale consultabile nel browser.
+
+13. resumable.py — Ripresa dei trasferimenti interrotti
+
+Conserva i file incompleti e i loro metadati sotto .fad/partials/.
+Usa Range e If-Range per chiedere al server i byte mancanti e un ETag forte
+per verificare che la versione remota sia coerente.
+
+Controlla che il parziale non sia stato modificato, che gli intervalli HTTP
+siano corretti e che le dimensioni finali coincidano. Pubblica il file
+definitivo soltanto dopo il completamento. La ripresa effettiva dipende
+anche dal supporto del server.
+
+14. exporter.py — Esportazione HTML offline
+
+export_bundle() converte pagine, libri e revisioni dei quiz in HTML locale.
+Raccoglie il contenuto utile, attraversa le pagine necessarie, scarica gli
+allegati supportati e riscrive i collegamenti verso le copie locali.
+
+static_answers() trasforma i controlli visibili dei quiz in testo statico,
+ad esempio indicando se una casella era selezionata. nh3 ripulisce l'HTML;
+html_page() costruisce il documento con stile e politica di sicurezza.
+Rimuove contenuti attivi e sostituisce le immagini esterne non incluse con
+un'indicazione. Non tutti i tipi di domanda sono esportabili.
+
+15. storage.py — Operazioni sul filesystem
+
+SafeRoot centralizza l'accesso ai file all'interno della raccolta. Valida
+i percorsi, controlla i collegamenti simbolici, legge e scrive file e JSON,
+calcola dimensioni e SHA256 e gestisce un blocco di accesso esclusivo.
+Le scritture usano file temporanei e una sostituzione finale; possono
+verificare che il file esistente non sia cambiato nel frattempo.
+
+clean_name() pulisce i nomi; render_name() applica i modelli; components()
+valida le componenti dei percorsi. load_manifest() legge e controlla il
+manifest e, quando richiesto, il suo account proprietario.
+
+16. state.py — Stato persistente
+
+Gestisce preferenze globali, catalogo salvato, cambiamenti fra scansioni,
+piano dei lavori incompleti e ricostruzione dei materiali già scaricati.
+Può cercare raccolte locali esistenti e fornire un inventario dei file
+temporanei recuperabili.
+
+Se una scansione contiene avvisi, una risorsa non ritrovata viene marcata
+come non verificata anziché dichiarata automaticamente scomparsa.
+backup_state() e restore_state() copiano e ripristinano i file di stato:
+questo backup riguarda i metadati, non tutti i materiali della raccolta.
+
+17. database.py — Archivio SQLite e utenti locali
+
+Definisce lo schema SQLite, UserSession e la classe Archive. Le tabelle
+conservano utenti, sessioni, esecuzioni, download, oggetti e associazioni
+fra download e file. Le password DB sono derivate con scrypt e sale casuale;
+le sessioni hanno una scadenza.
+
+Archive permette registrazione, login, logout, registrazione dei risultati,
+importazione delle raccolte esistenti, lettura dello storico e ripristino
+dei contenuti. I file sono conservati come BLOB in blocchi da 1 MiB e
+deduplicati per utente tramite dimensione e SHA256. Database demo e reale
+vengono mantenuti separati.
+
+L'utente DB appartiene all'applicazione locale ed è distinto dall'account
+FAD, che serve per accedere alla piattaforma online.
+
+18. versions.py — Versioni locali precedenti
+
+retain() conserva file e allegati prima della sostituzione; list_versions()
+legge lo storico; restore_version() verifica e ripristina una versione.
+I contenuti deduplicati sono sotto .fad/objects/ e gli indici sotto
+.fad/versions/.
+
+Il ripristino crea una copia separata in Versioni_ripristinate, senza
+sostituire il file corrente. Non è prevista una scadenza automatica
+delle versioni conservate.
+
+19. env_config.py — Credenziali nel file .env
+
+Individua e gestisce FAD_USERNAME e FAD_PASSWORD. read_credentials() legge
+il file senza modificare l'ambiente del processo. save_credentials()
+aggiorna soltanto queste chiavi e mantiene commenti e altre impostazioni.
+Controlla dimensioni, formato e caratteri non ammessi e verifica eventuali
+modifiche concorrenti prima di scrivere.
+
+È il sistema usato dai normali flussi di login della CLI e della GUI.
+Le credenziali nel file .env sono testo, non password cifrate.
+
+20. credentials.py — Portachiavi del sistema operativo
+
+CredentialStore permette di leggere, salvare ed eliminare password usando
+Secret Service su Linux o Windows Credential Manager su Windows.
+Se il servizio non è disponibile genera un errore controllato, senza
+ripiegare autonomamente su un file di testo.
+
+Nel pacchetto attuale la classe non risulta richiamata dagli altri moduli.
+Il normale login usa invece env_config.py.
+
+21. sso.py — Accesso tramite sessione browser
+
+open_login() apre il sito FAD nel browser per completare SSO o MFA.
+import_session() legge un file JSON già esportato e importa il cookie
+MoodleSession. Controlla dominio, attributo secure, scadenza e valore;
+poi contatta Moodle per verificare la sessione e l'identità dell'utente.
+session_cookie_template() restituisce la struttura JSON prevista.
+
+Questo modulo non esporta automaticamente i cookie dal browser.
+
+22. pdf_reports.py — Report personale PDF
+
+export_user_report() usa ReportLab per creare un PDF dallo storico
+dell'utente DB autenticato. Include utente, data di generazione, conteggi,
+corsi, risorse, esiti, numero di file, dimensioni e numerazione delle pagine.
+
+Lo storico può contenere aggiornamenti e ripetizioni della stessa risorsa.
+Il PDF descrive le operazioni e non incorpora i contenuti BLOB.
+
+23. observability.py — Log e diagnostica
+
+configure() configura log JSON con rotazione; event() registra eventi con
+campi ammessi; failure() registra tipo di errore e posizioni nel codice.
+span() raggruppa gli eventi di un'operazione e ne misura la durata;
+monitored() applica questo comportamento alle funzioni decorate.
+
+Il formato controllato evita di registrare password, cookie, payload HTTP
+e URL autenticati completi. Può registrare i nomi dei parametri di una
+richiesta senza conservarne i valori.
+
+24. updates.py — Aggiornamento dell'applicazione
+
+Updater cerca una release stabile su GitHub e individua la wheel prevista.
+Verifica dimensioni, SHA256, struttura dell'archivio e metadati. Prepara
+un ambiente virtuale separato, installa e verifica la versione e la seleziona
+per l'avvio successivo. Riutilizza le dipendenze già disponibili e installa
+la wheel senza consultare un indice online.
+
+Supporta rollback e aggiornamenti automatici. launch() avvia l'ambiente
+selezionato. L'attivazione passa dal launcher fad-launch; il comando
+python -m fad_downloader entra invece direttamente nella CLI.
+
+25. demo.py — Simulazione offline
+
+Fornisce un account dimostrativo, un catalogo sintetico e contenuti locali.
+DemoHttp e DemoResponse imitano le parti del client HTTP necessarie ai
+flussi di download ed esportazione. Permette di provare il programma
+senza collegarsi alla FAD reale. Anche il database demo è separato.
+
+CARTELLA __pycache__
+
+Contiene file .pyc generati automaticamente da Python per velocizzare
+gli import. Non contiene ulteriori moduli sorgente da studiare.
+
+COME COLLABORANO I MODULI
+
+__main__.py avvia cli.py.
+cli.py esegue un comando oppure apre gui.py.
+moodle.py usa network.py per individuare le risorse online.
+services.py prepara i percorsi ed esegue i download.
+exporter.py produce le copie HTML offline.
+resumable.py gestisce i trasferimenti riprendibili.
+storage.py gestisce i file; state.py conserva catalogo e stato del lavoro.
+database.py registra storico e contenuti quando l'archivio è configurato.
+versions.py conserva le versioni precedenti quando l'opzione è attiva.
+observability.py registra gli eventi dei vari passaggi.
+
+Per studiare il progetto conviene partire da domain.py, proseguire con
+cli.py, moodle.py e services.py, poi approfondire i moduli di supporto.
